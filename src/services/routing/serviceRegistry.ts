@@ -121,6 +121,28 @@ export const KNOWN_SERVICES: ServiceDefinition[] = [
     consoleUrlTemplate: 'https://photos.google.com'
   },
   {
+    id: 'google_sheets',
+    name: 'Google Sheets',
+    domains: ['docs.google.com'],
+    pathPatterns: [/^\/spreadsheets/i],
+    defaultStrategy: 'GOOGLE_U_PATH',
+    iconName: 'FileSpreadsheet',
+    brandColor: '#0F9D58',
+    category: 'productivity',
+    consoleUrlTemplate: 'https://docs.google.com/spreadsheets'
+  },
+  {
+    id: 'google_forms',
+    name: 'Google Forms',
+    domains: ['docs.google.com'],
+    pathPatterns: [/^\/forms/i],
+    defaultStrategy: 'GOOGLE_U_PATH',
+    iconName: 'CheckSquare',
+    brandColor: '#7248B9',
+    category: 'productivity',
+    consoleUrlTemplate: 'https://docs.google.com/forms'
+  },
+  {
     id: 'google_docs',
     name: 'Google Docs',
     domains: ['docs.google.com'],
@@ -141,6 +163,72 @@ export const KNOWN_SERVICES: ServiceDefinition[] = [
     brandColor: '#FBBC04',
     category: 'productivity',
     consoleUrlTemplate: 'https://keep.google.com'
+  },
+  {
+    id: 'google_maps',
+    name: 'Google Maps',
+    domains: ['maps.google.com'],
+    pathPatterns: [/.*/],
+    defaultStrategy: 'GOOGLE_AUTHUSER',
+    iconName: 'MapPin',
+    brandColor: '#34A853',
+    category: 'productivity',
+    consoleUrlTemplate: 'https://maps.google.com'
+  },
+  {
+    id: 'google_takeout',
+    name: 'Google Takeout',
+    domains: ['takeout.google.com'],
+    pathPatterns: [/.*/],
+    defaultStrategy: 'GOOGLE_U_PATH',
+    iconName: 'Download',
+    brandColor: '#4285F4',
+    category: 'productivity',
+    consoleUrlTemplate: 'https://takeout.google.com'
+  },
+  {
+    id: 'google_remote_desktop',
+    name: 'Chrome Remote Desktop',
+    domains: ['remotedesktop.google.com'],
+    pathPatterns: [/.*/],
+    defaultStrategy: 'GOOGLE_U_PATH',
+    iconName: 'Monitor',
+    brandColor: '#4285F4',
+    category: 'productivity',
+    consoleUrlTemplate: 'https://remotedesktop.google.com'
+  },
+  {
+    id: 'google_colab',
+    name: 'Google Colab',
+    domains: ['colab.research.google.com'],
+    pathPatterns: [/.*/],
+    defaultStrategy: 'GOOGLE_AUTHUSER',
+    iconName: 'Code',
+    brandColor: '#F9AB00',
+    category: 'developer',
+    consoleUrlTemplate: 'https://colab.research.google.com'
+  },
+  {
+    id: 'google_ai_studio',
+    name: 'Google AI Studio',
+    domains: ['aistudio.google.com'],
+    pathPatterns: [/.*/],
+    defaultStrategy: 'GOOGLE_U_PATH',
+    iconName: 'Sparkles',
+    brandColor: '#4285F4',
+    category: 'ai',
+    consoleUrlTemplate: 'https://aistudio.google.com'
+  },
+  {
+    id: 'google_stitch',
+    name: 'Google Stitch',
+    domains: ['stitch.withgoogle.com'],
+    pathPatterns: [/.*/],
+    defaultStrategy: 'GOOGLE_U_PATH',
+    iconName: 'Palette',
+    brandColor: '#8B5CF6',
+    category: 'design',
+    consoleUrlTemplate: 'https://stitch.withgoogle.com'
   },
 
   // AI & LLM Assistants
@@ -297,6 +385,66 @@ export const KNOWN_SERVICES: ServiceDefinition[] = [
     category: 'developer',
     consoleUrlTemplate: 'https://www.overleaf.com'
   },
+  {
+    id: 'stackoverflow',
+    name: 'Stack Overflow',
+    domains: ['stackoverflow.com'],
+    defaultStrategy: 'DIRECT',
+    iconName: 'Code',
+    brandColor: '#F48024',
+    category: 'developer',
+    consoleUrlTemplate: 'https://stackoverflow.com'
+  },
+  {
+    id: 'android_dev',
+    name: 'Android Developers',
+    domains: ['developer.android.com'],
+    defaultStrategy: 'DIRECT',
+    iconName: 'Smartphone',
+    brandColor: '#3DDC84',
+    category: 'developer',
+    consoleUrlTemplate: 'https://developer.android.com'
+  },
+  {
+    id: 'render',
+    name: 'Render',
+    domains: ['dashboard.render.com', 'render.com'],
+    defaultStrategy: 'DIRECT',
+    iconName: 'Cloud',
+    brandColor: '#46E3B7',
+    category: 'cloud',
+    consoleUrlTemplate: 'https://dashboard.render.com'
+  },
+  {
+    id: 'railway',
+    name: 'Railway',
+    domains: ['railway.app', 'railway.com'],
+    defaultStrategy: 'DIRECT',
+    iconName: 'Cloud',
+    brandColor: '#A855F7',
+    category: 'cloud',
+    consoleUrlTemplate: 'https://railway.app'
+  },
+  {
+    id: 'mongodb',
+    name: 'MongoDB Cloud',
+    domains: ['cloud.mongodb.com'],
+    defaultStrategy: 'DIRECT',
+    iconName: 'Database',
+    brandColor: '#00ED64',
+    category: 'cloud',
+    consoleUrlTemplate: 'https://cloud.mongodb.com'
+  },
+  {
+    id: 'codechef',
+    name: 'CodeChef',
+    domains: ['codechef.com'],
+    defaultStrategy: 'DIRECT',
+    iconName: 'Code',
+    brandColor: '#5B4638',
+    category: 'developer',
+    consoleUrlTemplate: 'https://www.codechef.com'
+  },
 
   // Design & Media
   {
@@ -318,6 +466,36 @@ export const KNOWN_SERVICES: ServiceDefinition[] = [
     brandColor: '#F24E1E',
     category: 'design',
     consoleUrlTemplate: 'https://www.figma.com'
+  },
+  {
+    id: 'photoroom',
+    name: 'PhotoRoom',
+    domains: ['photoroom.com'],
+    defaultStrategy: 'DIRECT',
+    iconName: 'Image',
+    brandColor: '#6366F1',
+    category: 'design',
+    consoleUrlTemplate: 'https://www.photoroom.com'
+  },
+  {
+    id: 'removebg',
+    name: 'Remove.bg',
+    domains: ['remove.bg'],
+    defaultStrategy: 'DIRECT',
+    iconName: 'Image',
+    brandColor: '#3B82F6',
+    category: 'design',
+    consoleUrlTemplate: 'https://www.remove.bg'
+  },
+  {
+    id: 'pixelcut',
+    name: 'Pixelcut',
+    domains: ['pixelcut.ai'],
+    defaultStrategy: 'DIRECT',
+    iconName: 'Image',
+    brandColor: '#EC4899',
+    category: 'design',
+    consoleUrlTemplate: 'https://www.pixelcut.ai'
   },
   {
     id: 'youtube_studio',
@@ -422,12 +600,32 @@ export const KNOWN_SERVICES: ServiceDefinition[] = [
     category: 'social',
     consoleUrlTemplate: 'https://web.telegram.org'
   },
+  {
+    id: 'instagram',
+    name: 'Instagram',
+    domains: ['instagram.com'],
+    defaultStrategy: 'DIRECT',
+    iconName: 'Image',
+    brandColor: '#E4405F',
+    category: 'social',
+    consoleUrlTemplate: 'https://www.instagram.com'
+  },
+  {
+    id: 'facebook',
+    name: 'Facebook',
+    domains: ['facebook.com'],
+    defaultStrategy: 'DIRECT',
+    iconName: 'Globe',
+    brandColor: '#1877F2',
+    category: 'social',
+    consoleUrlTemplate: 'https://www.facebook.com'
+  },
 
-  // Productivity & Shopping & General
+  // Productivity, Shopping & Finance
   {
     id: 'notion',
     name: 'Notion',
-    domains: ['notion.so'],
+    domains: ['notion.so', 'notion.site'],
     defaultStrategy: 'DIRECT',
     iconName: 'FileText',
     brandColor: '#000000',
@@ -443,6 +641,46 @@ export const KNOWN_SERVICES: ServiceDefinition[] = [
     brandColor: '#FF9900',
     category: 'shopping',
     consoleUrlTemplate: 'https://www.amazon.com'
+  },
+  {
+    id: 'flipkart',
+    name: 'Flipkart',
+    domains: ['flipkart.com'],
+    defaultStrategy: 'DIRECT',
+    iconName: 'ShoppingBag',
+    brandColor: '#2874F0',
+    category: 'shopping',
+    consoleUrlTemplate: 'https://www.flipkart.com'
+  },
+  {
+    id: 'coinmarketcap',
+    name: 'CoinMarketCap',
+    domains: ['coinmarketcap.com'],
+    defaultStrategy: 'DIRECT',
+    iconName: 'Coins',
+    brandColor: '#3861FB',
+    category: 'finance',
+    consoleUrlTemplate: 'https://coinmarketcap.com'
+  },
+  {
+    id: 'coingecko',
+    name: 'CoinGecko',
+    domains: ['coingecko.com'],
+    defaultStrategy: 'DIRECT',
+    iconName: 'Coins',
+    brandColor: '#8DC63F',
+    category: 'finance',
+    consoleUrlTemplate: 'https://www.coingecko.com'
+  },
+  {
+    id: 'razorpay',
+    name: 'Razorpay',
+    domains: ['dashboard.razorpay.com', 'razorpay.com'],
+    defaultStrategy: 'DIRECT',
+    iconName: 'Receipt',
+    brandColor: '#3395FF',
+    category: 'finance',
+    consoleUrlTemplate: 'https://dashboard.razorpay.com'
   }
 ];
 
@@ -464,6 +702,20 @@ export function detectService(rawUrl: string): ServiceDefinition | undefined {
       if (pathMatch) {
         return service;
       }
+    }
+
+    // Google Search homepage
+    if (host === 'google.com') {
+      return {
+        id: 'google_search',
+        name: 'Google Search',
+        domains: ['google.com'],
+        defaultStrategy: 'GOOGLE_AUTHUSER',
+        iconName: 'Search',
+        brandColor: '#4285F4',
+        category: 'productivity',
+        consoleUrlTemplate: 'https://www.google.com'
+      };
     }
 
     // Generic Google check

@@ -1,5 +1,6 @@
 import { db } from '../db/database';
 import type { QuickSite, QuickSiteCategory } from '../types';
+import { normalizeDisplayCategory } from '../categories';
 
 export class QuickSiteRepository {
   static async getAll(): Promise<QuickSite[]> {
@@ -97,8 +98,11 @@ export class QuickSiteRepository {
       // In "For You", hide explicitly hidden sites
       filtered = sites.filter(s => !s.isHidden);
     } else if (activeCategory !== 'all') {
-      // Filter by specific category
-      filtered = sites.filter(s => s.category === activeCategory);
+      // Filter by specific category (or normalized display group)
+      const targetNorm = normalizeDisplayCategory(activeCategory);
+      filtered = sites.filter(
+        s => s.category === activeCategory || normalizeDisplayCategory(s.category) === targetNorm
+      );
     }
 
     const scored = filtered.map(site => {

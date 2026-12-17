@@ -31,7 +31,7 @@ export class ProjectRepository {
   }
 
   static async delete(id: string): Promise<void> {
-    await db.transaction('rw', [db.projects, db.bookmarks], async () => {
+    await db.transaction('rw', [db.projects, db.bookmarks, db.projectResources], async () => {
       // Unlink bookmarks associated with this project
       const associatedBookmarks = await db.bookmarks.where('projectId').equals(id).toArray();
       for (const bm of associatedBookmarks) {
@@ -40,6 +40,7 @@ export class ProjectRepository {
           projectStage: undefined
         });
       }
+      await db.projectResources.where('projectId').equals(id).delete();
       await db.projects.delete(id);
     });
   }

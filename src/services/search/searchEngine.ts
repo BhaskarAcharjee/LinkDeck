@@ -1,4 +1,5 @@
-import type { Bookmark, Project, Collection, AccountProfile, QuickSite, Article } from '../../core/types';
+import type { Bookmark, Project, Collection, AccountProfile, QuickSite, Article, QuickSiteCategory } from '../../core/types';
+import { LAUNCHPAD_CATEGORIES } from '../../core/categories';
 
 export interface SearchResultItem {
   bookmark: Bookmark;
@@ -9,7 +10,7 @@ export interface SearchResultItem {
   account?: AccountProfile;
 }
 
-export type UniversalResultType = 'quick_site' | 'bookmark' | 'article' | 'project';
+export type UniversalResultType = 'quick_site' | 'bookmark' | 'article' | 'project' | 'collection' | 'category';
 
 export interface UniversalSearchResult {
   id: string;
@@ -25,13 +26,36 @@ export interface UniversalSearchResult {
   serviceId?: string;
   customColor?: string;
   account?: AccountProfile;
-  item: Bookmark | QuickSite | Article | Project;
+  categoryId?: QuickSiteCategory;
+  item: Bookmark | QuickSite | Article | Project | Collection | { id: QuickSiteCategory; label: string };
+}
+
+const SEARCH_ALIASES: Record<string, string[]> = {
+  yt: ['youtube'],
+  gh: ['github'],
+  fb: ['firebase'],
+  gpt: ['chatgpt'],
+  gcal: ['calendar'],
+  gdrive: ['drive'],
+  gdocs: ['docs'],
+  gsheets: ['sheets'],
+  wa: ['whatsapp'],
+  play: ['play console', 'google play'],
+  gcp: ['google cloud'],
+  ga: ['analytics'],
+  rc: ['revenuecat'],
+  lc: ['leetcode'],
+  gfg: ['geeksforgeeks']
+};
+
+function expandQueryTokens(tokens: string[]): string[] {
+  return tokens.map(t => (SEARCH_ALIASES[t] ? SEARCH_ALIASES[t][0] : t));
 }
 
 export class LocalSearchEngine {
   /**
-   * Universal search across Quick Sites, Bookmarks, Articles, and Projects
-   * Supports power prefixes: @ai, @dev, @article, @project, @social
+   * Universal search across Quick Sites, Bookmarks, Articles, Projects, Collections, and Categories
+   * Supports power prefixes: @ai, @dev, @google, @design, @social, @article, @project, @collection
    */
   static searchUniversal(
     rawQuery: string,
@@ -45,8 +69,7 @@ export class LocalSearchEngine {
   ): UniversalSearchResult[] {
     const trimmed = rawQuery.trim().toLowerCase();
 
-    // Check for power prefix filters
-    let filterCategory: 'ai' | 'dev' | 'article' | 'project' | 'social' | null = null;
+    let filterCategory: 'ai' | 'dev' | 'google' | 'design' | 'social' | 'article' | 'project' | 'collection' | null = null;
     let queryWithoutPrefix = trimmed;
 
     if (trimmed.startsWith('@ai')) {
@@ -55,38 +78,52 @@ export class LocalSearchEngine {
     } else if (trimmed.startsWith('@dev')) {
       filterCategory = 'dev';
       queryWithoutPrefix = trimmed.replace(/^@dev\s*/, '');
+    } else if (trimmed.startsWith('@google')) {
+      filterCategory = 'google';
+      queryWithoutPrefix = trimmed.replace(/^@google\s*/, '');
+    } else if (trimmed.startsWith('@design')) {
+      filterCategory = 'design';
+      queryWithoutPrefix = trimmed.replace(/^@design\s*/, '');
     } else if (trimmed.startsWith('@article')) {
       filterCategory = 'article';
       queryWithoutPrefix = trimmed.replace(/^@article\s*/, '');
     } else if (trimmed.startsWith('@project')) {
       filterCategory = 'project';
       queryWithoutPrefix = trimmed.replace(/^@project\s*/, '');
+    } else if (trimmed.startsWith('@collection')) {
+      filterCategory = 'collection';
+      queryWithoutPrefix = trimmed.replace(/^@collection\s*/, '');
     } else if (trimmed.startsWith('@social')) {
       filterCategory = 'social';
       queryWithoutPrefix = trimmed.replace(/^@social\s*/, '');
     }
 
-    const tokens = queryWithoutPrefix.split(/\s+/).filter(Boolean);
+    const rawTokens = queryWithoutPrefix.split(/\s+/).filter(Boolean);
+    const tokens = expandQueryTokens(rawTokens);
     const results: UniversalSearchResult[] = [];
 
-    // 1. Search Quick Sites (unless filtered out)
-    if (!filterCategory || filterCategory === 'ai' || filterCategory === 'dev' || filterCategory === 'social') {
+    // 1. Search Quick Sites
+    if (!filterCategory || ['ai', 'dev', 'google', 'design', 'social'].includes(filterCategory)) {
       for (const qs of quickSites) {
         if (filterCategory === 'ai' && qs.category !== 'ai') continue;
         if (filterCategory === 'dev' && qs.category !== 'development') continue;
+        if (filterCategory === 'google' && qs.category !== 'google' && qs.category !== 'media') continue;
+        if (filterCategory === 'design' && qs.category !== 'design') continue;
         if (filterCategory === 'social' && qs.category !== 'social') continue;
 
-        let score = 20; // Quick sites get a base boost for being primary launchers
+        let score = 20;
         if (qs.isPinned) score += 10;
         score += Math.min((qs.openCount || 0) * 1.5, 15);
 
         if (tokens.length > 0) {
           let allMatch = true;
-          const text = `${qs.title} ${qs.domain} ${qs.category} ${qs.serviceId || ''}`.toLowerCase();
-          for (const tok of tokens) {
-            if (text.includes(tok)) {
+          const text = `${qs.title} ${qs.shortLabel || ''} ${qs.domain} ${qs.category} ${qs.serviceId || ''}`.toLowerCase();
+          for (let i = 0; i < tokens.length; i++) {
+            const tok = tokens[i];
+            const rawTok = rawTokens[i];
+            if (text.includes(tok) || text.includes(rawTok)) {
               score += 15;
-              if (qs.title.toLowerCase().startsWith(tok)) score += 10;
+              if (qs.title.toLowerCase().startsWith(tok) || qs.title.toLowerCase().startsWith(rawTok)) score += 10;
             } else {
               allMatch = false;
               break;
@@ -103,7 +140,7 @@ export class LocalSearchEngine {
           cleanUrl: qs.cleanUrl,
           domain: qs.domain,
           score,
-          badge: `Quick Site · ${qs.category.toUpperCase()}`,
+          badge: `Quick Link · ${qs.category.toUpperCase()}`,
           subtext: qs.domain,
           serviceId: qs.serviceId,
           customColor: qs.customColor,
@@ -113,7 +150,7 @@ export class LocalSearchEngine {
       }
     }
 
-    // 2. Search Articles (unless filtered out)
+    // 2. Search Articles
     if (!filterCategory || filterCategory === 'article' || filterCategory === 'dev') {
       for (const art of articles) {
         let score = 10;
@@ -150,7 +187,7 @@ export class LocalSearchEngine {
       }
     }
 
-    // 3. Search Projects (unless filtered out)
+    // 3. Search Projects
     if (!filterCategory || filterCategory === 'project' || filterCategory === 'dev') {
       for (const proj of projects) {
         let score = 15;
@@ -182,10 +219,54 @@ export class LocalSearchEngine {
       }
     }
 
-    // 4. Search Bookmarks (unless filtered out)
+    // 4. Search Collections (when query present or @collection)
+    if (filterCategory === 'collection' || (!filterCategory && tokens.length > 0)) {
+      for (const col of collectionsMap.values()) {
+        let score = 12;
+        if (tokens.length > 0) {
+          const text = `${col.name} ${col.slug} ${col.description || ''}`.toLowerCase();
+          const allMatch = tokens.every(tok => text.includes(tok));
+          if (!allMatch) continue;
+          if (col.name.toLowerCase().startsWith(tokens[0])) score += 8;
+        }
+
+        results.push({
+          id: col.id,
+          type: 'collection',
+          title: col.name,
+          score,
+          badge: 'Collection',
+          subtext: col.description || 'Bookmark collection',
+          customColor: col.color,
+          item: col
+        });
+      }
+    }
+
+    // 5. Search Launchpad Categories (when query present)
+    if (!filterCategory && tokens.length > 0) {
+      for (const cat of LAUNCHPAD_CATEGORIES) {
+        const text = `${cat.label} ${cat.shortLabel} ${cat.description}`.toLowerCase();
+        if (tokens.every(tok => text.includes(tok))) {
+          results.push({
+            id: `cat_${cat.id}`,
+            type: 'category',
+            title: cat.label,
+            score: 14,
+            badge: 'Category',
+            subtext: cat.description,
+            customColor: cat.accentColor,
+            categoryId: cat.id,
+            item: { id: cat.id, label: cat.label }
+          });
+        }
+      }
+    }
+
+    // 6. Search Bookmarks
     if (!filterCategory || filterCategory === 'dev') {
       const legacyResults = LocalSearchEngine.search(
-        queryWithoutPrefix,
+        tokens.join(' '),
         bookmarks,
         new Map(projects.map(p => [p.id, p])),
         collectionsMap,
@@ -265,7 +346,6 @@ export class LocalSearchEngine {
       for (const token of tokens) {
         let tokenMatched = false;
 
-        // Exact match boosts
         if (titleLower.includes(token)) {
           tokenMatched = true;
           score += 15;
@@ -322,7 +402,6 @@ export class LocalSearchEngine {
       }
 
       if (allTokensMatched && score > 0) {
-        // Boost for favorite, pinned, or frequently used
         if (b.isFavorite) score += 3;
         if (b.isPinned) score += 2;
         score += Math.min(b.openCount * 0.5, 10);

@@ -64,11 +64,17 @@ export class BookmarkRepository {
   }
 
   static async delete(id: string): Promise<void> {
-    await db.bookmarks.delete(id);
+    await db.transaction('rw', [db.bookmarks, db.projectResources], async () => {
+      await db.bookmarks.delete(id);
+      await db.projectResources.where('bookmarkId').equals(id).delete();
+    });
   }
 
   static async deleteAll(): Promise<void> {
-    await db.bookmarks.clear();
+    await db.transaction('rw', [db.bookmarks, db.projectResources], async () => {
+      await db.bookmarks.clear();
+      await db.projectResources.clear();
+    });
   }
 
   static async recordOpen(id: string): Promise<void> {

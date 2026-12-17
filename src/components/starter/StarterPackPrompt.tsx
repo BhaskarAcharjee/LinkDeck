@@ -21,62 +21,62 @@ export const StarterPackPrompt: React.FC<StarterPackPromptProps> = ({
       </div>
 
       <div className="space-y-2">
-        <h2 className="text-2xl font-bold text-white tracking-tight">
+        <h2 className="text-2xl font-bold text-deck-text tracking-tight">
           Your web, one shortcut away.
         </h2>
-        <p className="text-sm text-slate-400 max-w-md mx-auto leading-relaxed">
-          LinkDeck is your local-first developer command center with smart Google multi-account routing.
+        <p className="text-sm text-deck-text-secondary max-w-md mx-auto leading-relaxed">
+          LinkDeck is your local-first personal web launchpad with smart Google multi-account routing.
         </p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
         <button
           onClick={onLoadStarterPack}
-          className="p-4 rounded-2xl bg-deck-bg-elevated hover:bg-deck-bg-hover border border-cyan-500/30 hover:border-cyan-500 transition text-left flex flex-col justify-between space-y-3 group shadow-card"
+          className="p-4 rounded-2xl bg-deck-bg-elevated hover:bg-deck-bg-hover border border-cyan-500/30 hover:border-cyan-500 transition text-left flex flex-col justify-between space-y-3 group shadow-sm"
         >
           <div className="w-8 h-8 rounded-lg bg-cyan-500/10 text-cyan-400 flex items-center justify-center">
             <Sparkles size={16} />
           </div>
           <div>
-            <span className="text-xs font-bold text-white block group-hover:text-cyan-300 transition">
+            <span className="text-xs font-bold text-deck-text block group-hover:text-cyan-400 transition">
               Developer Starter Pack
             </span>
-            <span className="text-[11px] text-slate-400 leading-snug block mt-0.5">
-              Play Console, Firebase, AdMob, Cloud, & sample app workspace
+            <span className="text-[11px] text-deck-text-secondary leading-snug block mt-0.5">
+              AI tools, Google Workspace, Play Console, Firebase &amp; sample project
             </span>
           </div>
         </button>
 
         <button
           onClick={onImportBookmarks}
-          className="p-4 rounded-2xl bg-deck-bg-elevated hover:bg-deck-bg-hover border border-deck-bg-border hover:border-violet-500/40 transition text-left flex flex-col justify-between space-y-3 group shadow-card"
+          className="p-4 rounded-2xl bg-deck-bg-elevated hover:bg-deck-bg-hover border border-deck-bg-border hover:border-violet-500/40 transition text-left flex flex-col justify-between space-y-3 group shadow-sm"
         >
           <div className="w-8 h-8 rounded-lg bg-violet-500/10 text-violet-400 flex items-center justify-center">
             <Upload size={16} />
           </div>
           <div>
-            <span className="text-xs font-bold text-white block group-hover:text-violet-300 transition">
+            <span className="text-xs font-bold text-deck-text block group-hover:text-violet-400 transition">
               Import Bookmarks
             </span>
-            <span className="text-[11px] text-slate-400 leading-snug block mt-0.5">
-              Import from Chrome, Edge, Firefox, or Brave HTML export
+            <span className="text-[11px] text-deck-text-secondary leading-snug block mt-0.5">
+              Import Chrome/Edge HTML or LinkDeck JSON backup
             </span>
           </div>
         </button>
 
         <button
           onClick={onNewBookmark}
-          className="p-4 rounded-2xl bg-deck-bg-elevated hover:bg-deck-bg-hover border border-deck-bg-border hover:border-emerald-500/40 transition text-left flex flex-col justify-between space-y-3 group shadow-card"
+          className="p-4 rounded-2xl bg-deck-bg-elevated hover:bg-deck-bg-hover border border-deck-bg-border hover:border-emerald-500/40 transition text-left flex flex-col justify-between space-y-3 group shadow-sm"
         >
           <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
             <Plus size={16} />
           </div>
           <div>
-            <span className="text-xs font-bold text-white block group-hover:text-emerald-300 transition">
+            <span className="text-xs font-bold text-deck-text block group-hover:text-emerald-400 transition">
               Add First Link
             </span>
-            <span className="text-[11px] text-slate-400 leading-snug block mt-0.5">
-              Paste or type any developer console URL
+            <span className="text-[11px] text-deck-text-secondary leading-snug block mt-0.5">
+              Add a Quick Link, Bookmark, or Read Later article
             </span>
           </div>
         </button>

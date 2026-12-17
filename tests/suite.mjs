@@ -11,6 +11,14 @@ import { QuickSiteRepository } from '../src/core/repositories/QuickSiteRepositor
 import { ArticleRepository } from '../src/core/repositories/ArticleRepository.ts';
 import { ConversionService } from '../src/services/conversion/conversionService.ts';
 import { BackupManager } from '../src/services/import-export/backupManager.ts';
+import { ExportService } from '../src/services/import-export/exportService.ts';
+import {
+  reconcileBookmarkBatchPure,
+  resolveCollectionPathSegments
+} from '../src/services/import-export/importReconciliation.ts';
+import { SmartClassifier } from '../src/services/organization/smartClassifier.ts';
+import { CollectionRepository } from '../src/core/repositories/CollectionRepository.ts';
+import { normalizeProjectPurpose } from '../src/core/repositories/ProjectResourceRepository.ts';
 
 console.log('--- RUNNING LINKDECK TEST SUITE ---');
 
@@ -615,7 +623,311 @@ if (fs.existsSync(backupJsonPath)) {
 
 console.log('✓ Real Data Integrity & Generated Export Files Passed (0 Lost URLs across all 147 links)');
 
+// ==========================================
+// TEST 19: Canonical URL Matching & Account/Param Preservation
+// ==========================================
+console.log('[Test 19] Canonical URL Matching & Param Preservation');
+
+// Tracking params stripped, same canonical key
+const c1 = UrlNormalizer.canonicalKey('https://example.com/blog/post-1/?utm_source=x&fbclid=123');
+const c2 = UrlNormalizer.canonicalKey('https://www.example.com/blog/post-1');
+assert.strictEqual(c1, c2, 'Canonical key should ignore www., trailing slash, and tracking params');
+
+// Account routing authuser & /u/X/ preserved as distinct canonical keys
+const fbU1 = UrlNormalizer.canonicalKey('https://console.firebase.google.com/u/1/project/my-app/overview');
+const fbU2 = UrlNormalizer.canonicalKey('https://console.firebase.google.com/u/2/project/my-app/overview');
+assert.notStrictEqual(fbU1, fbU2, 'Different Google /u/X/ account routes must remain distinct');
+
+const admobA0 = UrlNormalizer.canonicalKey('https://admob.google.com/v2/home?authuser=0&_ga=123');
+const admobA1 = UrlNormalizer.canonicalKey('https://admob.google.com/v2/home?authuser=1');
+assert.notStrictEqual(admobA0, admobA1, 'Different authuser= query params must remain distinct');
+
+// YouTube video ID v= preserved
+const yt1 = UrlNormalizer.canonicalKey('https://www.youtube.com/watch?v=abc123&feature=share');
+const yt2 = UrlNormalizer.canonicalKey('https://www.youtube.com/watch?v=xyz999');
+assert.notStrictEqual(yt1, yt2, 'Different YouTube video IDs must remain distinct');
+
+console.log('✓ Canonical URL Matching & Account Preservation Passed');
+
+// ==========================================
+// TEST 20: Idempotent Import Reconciliation (Double Import = 0 Duplicates)
+// ==========================================
+console.log('[Test 20] Idempotent Import Reconciliation');
+
+const sampleImportHtml = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DL><p>
+  <DT><H3>Development</H3>
+  <DL><p>
+    <DT><H3>Android</H3>
+    <DL><p>
+      <DT><A HREF="https://developer.android.com/compose?utm_source=test">Jetpack Compose</A>
+      <DT><A HREF="https://console.firebase.google.com/u/2/project/alpha-app/overview">Alpha Firebase</A>
+    </DL><p>
+  </DL><p>
+</DL><p>`;
+
+const parsedFirst = NetscapeParser.parse(sampleImportHtml);
+const existingBms = [
+  {
+    id: 'bm_e1',
+    title: 'My Custom Compose Title',
+    url: 'https://developer.android.com/compose',
+    cleanUrl: 'https://developer.android.com/compose',
+    domain: 'developer.android.com',
+    tags: ['compose'],
+    isFavorite: true,
+    isPinned: false,
+    isArchived: false,
+    openCount: 3,
+    sortOrder: 1,
+    createdAt: 1000,
+    updatedAt: 1000
+  }
+];
+
+const planSkip = reconcileBookmarkBatchPure(parsedFirst, existingBms, [], [], {
+  duplicateMode: 'skip',
+  includeBookmarks: true,
+  includeQuickSites: true,
+  includeArticles: true
+});
+assert.strictEqual(planSkip.toInsertBookmarks.length, 1, 'Only new Firebase link should insert');
+assert.strictEqual(planSkip.skippedDuplicates, 1, 'Compose link with tracking param must be skipped as duplicate');
+
+// Same file imported with both already existing -> 0 inserts!
+const bothExisting = [
+  ...existingBms,
+  {
+    id: 'bm_e2',
+    title: 'Alpha Firebase',
+    url: 'https://console.firebase.google.com/u/2/project/alpha-app/overview',
+    cleanUrl: 'https://console.firebase.google.com/u/2/project/alpha-app/overview',
+    domain: 'console.firebase.google.com',
+    tags: [],
+    isFavorite: false,
+    isPinned: false,
+    isArchived: false,
+    openCount: 0,
+    sortOrder: 2,
+    createdAt: 1000,
+    updatedAt: 1000
+  }
+];
+const planReimport = reconcileBookmarkBatchPure(parsedFirst, bothExisting, [], [], {
+  duplicateMode: 'skip',
+  includeBookmarks: true,
+  includeQuickSites: true,
+  includeArticles: true
+});
+assert.strictEqual(planReimport.toInsertBookmarks.length, 0, 'Reimporting identical HTML must insert 0 duplicates');
+assert.strictEqual(planReimport.skippedDuplicates, 2);
+
+console.log('✓ Idempotent Import Reconciliation Passed');
+
+// ==========================================
+// TEST 21: Update Missing Metadata vs Preserve User Edits
+// ==========================================
+console.log('[Test 21] Update Metadata Reconciliation Preserving User Edits');
+
+const incomingWithMissingAndUpdated = [
+  {
+    title: 'Default Import Title',
+    url: 'https://developer.android.com/compose',
+    domain: 'developer.android.com',
+    icon: 'data:image/png;base64,NEWICON',
+    folderPath: ['Development', 'Android'],
+    suggestedType: 'bookmark',
+    collectionName: 'Development / Android',
+    isProjectResource: false
+  }
+];
+
+const planUpdatePreserve = reconcileBookmarkBatchPure(incomingWithMissingAndUpdated, existingBms, [], [], {
+  duplicateMode: 'update',
+  overwriteUserEdits: false,
+  includeBookmarks: true
+});
+assert.strictEqual(planUpdatePreserve.toUpdateBookmarks.length, 1);
+assert.strictEqual(
+  planUpdatePreserve.toUpdateBookmarks[0].patch.title,
+  undefined,
+  'User-edited title must NOT be overwritten when overwriteUserEdits is false'
+);
+assert.strictEqual(planUpdatePreserve.toUpdateBookmarks[0].patch.favicon, 'data:image/png;base64,NEWICON');
+
+const planUpdateOverwrite = reconcileBookmarkBatchPure(incomingWithMissingAndUpdated, existingBms, [], [], {
+  duplicateMode: 'update',
+  overwriteUserEdits: true,
+  includeBookmarks: true
+});
+assert.strictEqual(planUpdateOverwrite.toUpdateBookmarks[0].patch.title, 'Default Import Title');
+
+console.log('✓ Update Metadata Reconciliation Passed');
+
+// ==========================================
+// TEST 22: Hierarchical Collection Tree, Ancestors & Breadcrumbs
+// ==========================================
+console.log('[Test 22] Hierarchical Collections Tree & Breadcrumbs');
+
+const mockCols = [
+  { id: 'c_root', name: 'Development Resources', slug: 'dev', sortOrder: 1, createdAt: 1 },
+  { id: 'c_child', name: 'Android Development', slug: 'android', parentId: 'c_root', sortOrder: 2, createdAt: 1 },
+  { id: 'c_grand', name: 'Jetpack Compose', slug: 'compose', parentId: 'c_child', sortOrder: 3, createdAt: 1 },
+  { id: 'c_other', name: 'Design Resources', slug: 'design', sortOrder: 4, createdAt: 1 }
+];
+
+const colTree = CollectionRepository.buildTree(mockCols);
+assert.strictEqual(colTree.length, 2, 'Two top-level root collections');
+assert.strictEqual(colTree[0].children[0].children[0].collection.id, 'c_grand');
+assert.deepStrictEqual(
+  CollectionRepository.getDescendantIds(mockCols, 'c_root').sort(),
+  ['c_child', 'c_grand']
+);
+assert.strictEqual(
+  CollectionRepository.getFullPathName(mockCols, 'c_grand'),
+  'Development Resources / Android Development / Jetpack Compose'
+);
+
+console.log('✓ Hierarchical Collection Tree & Breadcrumbs Passed');
+
+// ==========================================
+// TEST 23: Multi-Project Resource Purpose Normalization
+// ==========================================
+console.log('[Test 23] Multi-Project Purpose Normalization');
+
+assert.strictEqual(normalizeProjectPurpose('distribution'), 'publishing');
+assert.strictEqual(normalizeProjectPurpose('web'), 'website');
+assert.strictEqual(normalizeProjectPurpose('backend'), 'backend');
+assert.strictEqual(normalizeProjectPurpose('monetization'), 'monetization');
+
+console.log('✓ Multi-Project Purpose Normalization Passed');
+
+// ==========================================
+// TEST 24 & 25: Scoped Export (Single Collection & Single Project Only)
+// ==========================================
+console.log('[Test 24 & 25] Scoped Collection & Project Exports');
+
+const mockProjects = [
+  { id: 'p_1', name: 'Pencilate', slug: 'pencilate', color: '#EC4899', tags: [], sortOrder: 1, createdAt: 1, updatedAt: 1 },
+  { id: 'p_2', name: 'ReactionCam', slug: 'reactioncam', color: '#06B6D4', tags: [], sortOrder: 2, createdAt: 1, updatedAt: 1 }
+];
+
+const mockDatasetBookmarks = [
+  {
+    id: 'bm_dev1',
+    title: 'Compose Docs',
+    url: 'https://developer.android.com/compose',
+    cleanUrl: 'https://developer.android.com/compose',
+    domain: 'developer.android.com',
+    collectionId: 'c_grand',
+    projectId: 'p_1',
+    tags: [],
+    isFavorite: false,
+    isPinned: false,
+    isArchived: false,
+    openCount: 0,
+    sortOrder: 1,
+    createdAt: 1,
+    updatedAt: 1
+  },
+  {
+    id: 'bm_des1',
+    title: 'Figma Design',
+    url: 'https://www.figma.com/',
+    cleanUrl: 'https://www.figma.com/',
+    domain: 'figma.com',
+    collectionId: 'c_other',
+    projectId: 'p_2',
+    tags: [],
+    isFavorite: false,
+    isPinned: false,
+    isArchived: false,
+    openCount: 0,
+    sortOrder: 2,
+    createdAt: 1,
+    updatedAt: 1
+  }
+];
+
+const mockDataset = {
+  bookmarks: mockDatasetBookmarks,
+  collections: mockCols,
+  projects: mockProjects,
+  // Multi-project reference: bm_dev1 belongs to BOTH Pencilate and ReactionCam without duplicating the bookmark row!
+  projectResources: [
+    { id: 'pr_1', bookmarkId: 'bm_dev1', projectId: 'p_1', purpose: 'documentation', isPinned: false, sortOrder: 1, createdAt: 1 },
+    { id: 'pr_2', bookmarkId: 'bm_dev1', projectId: 'p_2', purpose: 'documentation', isPinned: false, sortOrder: 1, createdAt: 1 },
+    { id: 'pr_3', bookmarkId: 'bm_des1', projectId: 'p_2', purpose: 'design', isPinned: false, sortOrder: 2, createdAt: 1 }
+  ],
+  quickSites: [],
+  articles: [],
+  accounts: [devAccount]
+};
+
+// Scoped Collection Export: c_root includes c_child & c_grand, EXCLUDES c_other!
+const scopedColHtml = ExportService.exportHtml({ type: 'collection', collectionId: 'c_root' }, mockDataset);
+const parsedScopedCol = NetscapeParser.parse(scopedColHtml);
+assert.strictEqual(parsedScopedCol.length, 1, 'Exporting c_root must only export Compose Docs, not Figma Design');
+assert.strictEqual(parsedScopedCol[0].url, 'https://developer.android.com/compose');
+assert.ok(
+  parsedScopedCol[0].folderPath.join('/').includes('Development Resources/Android Development/Jetpack Compose'),
+  'Exported HTML must preserve nested folder hierarchy'
+);
+
+// Scoped Project Export: p_1 only exports bm_dev1, NOT bm_des1; p_2 exports both linked bookmarks!
+const previewP1 = ExportService.buildPreview({ type: 'project', projectId: 'p_1' }, mockDataset);
+assert.strictEqual(previewP1.bookmarksCount, 1);
+const scopedP1Html = ExportService.exportHtml({ type: 'project', projectId: 'p_1' }, mockDataset);
+const parsedP1 = NetscapeParser.parse(scopedP1Html);
+assert.strictEqual(parsedP1.length, 1);
+assert.strictEqual(parsedP1[0].url, 'https://developer.android.com/compose');
+
+const previewP2 = ExportService.buildPreview({ type: 'project', projectId: 'p_2' }, mockDataset);
+assert.strictEqual(previewP2.bookmarksCount, 2, 'Shared multi-project bookmark must appear in p_2 export too');
+
+console.log('✓ Scoped Collection & Project Exports + Round-Trip Hierarchy Passed');
+
+// ==========================================
+// TEST 26: Folder Path Resolution Helper
+// ==========================================
+console.log('[Test 26] Folder Path Resolution Helper');
+
+const resolvedSegs = resolveCollectionPathSegments({
+  title: 'Test',
+  url: 'https://example.com',
+  domain: 'example.com',
+  folderPath: ['Bookmarks bar', 'Collections', 'Development Resources', 'Android Development'],
+  suggestedType: 'bookmark',
+  isProjectResource: false
+});
+assert.deepStrictEqual(resolvedSegs, ['Collections', 'Development Resources', 'Android Development']);
+
+console.log('✓ Folder Path Resolution Helper Passed');
+
+// ==========================================
+// TEST 27: SmartClassifier Project & Unsorted Fallback
+// ==========================================
+console.log('[Test 27] SmartClassifier Project & Unsorted Classification');
+
+const firebaseSuggestion = SmartClassifier.suggest(
+  'https://console.firebase.google.com/u/2/project/pencilate-demo/crashlytics/app/android:com.example.pencilate/issues',
+  mockProjects,
+  mockCols
+);
+assert.strictEqual(firebaseSuggestion.suggestedProjectId, 'p_1', 'Should match Pencilate project from Firebase URL');
+assert.strictEqual(firebaseSuggestion.suggestedProjectPurpose, 'analytics', 'Crashlytics should suggest analytics purpose');
+
+const unknownSuggestion = SmartClassifier.suggest(
+  'https://some-obscure-unrecognized-site-xyz.example/page',
+  mockProjects,
+  mockCols
+);
+assert.strictEqual(unknownSuggestion.suggestedCollectionId, undefined, 'Unknown URL should fall back to Unsorted (undefined)');
+assert.strictEqual(unknownSuggestion.confidence, 'unsorted');
+
+console.log('✓ SmartClassifier Suggestion & Unsorted Fallback Passed');
+
 console.log('\n=============================================');
-console.log('ALL 18 LINKDECK TEST SUITES PASSED SUCCESSFULLY!');
+console.log('ALL 27 LINKDECK TEST SUITES PASSED SUCCESSFULLY!');
 console.log('=============================================');
 

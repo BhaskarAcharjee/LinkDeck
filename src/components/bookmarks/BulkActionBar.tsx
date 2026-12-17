@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
-import { Folder, Zap, Tag, Trash2, X, CheckSquare } from 'lucide-react';
+import { Folder, Zap, Tag, Trash2, X, CheckSquare, BookOpen, Download } from 'lucide-react';
 import type { Collection } from '../../core/types';
+import { CollectionRepository } from '../../core/repositories/CollectionRepository';
 
 interface BulkActionBarProps {
   selectedCount: number;
   collections: Collection[];
   onMoveToCollection: (collectionId: string) => void;
   onConvertToQuickLinks: () => void;
+  onConvertToArticles?: () => void;
+  onExportSelected?: () => void;
   onAddTag: (tag: string) => void;
   onDeleteSelected: () => void;
   onClearSelection: () => void;
@@ -17,6 +20,8 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
   collections,
   onMoveToCollection,
   onConvertToQuickLinks,
+  onConvertToArticles,
+  onExportSelected,
   onAddTag,
   onDeleteSelected,
   onClearSelection
@@ -61,22 +66,37 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
           </button>
 
           {showCollections && (
-            <div className="absolute bottom-full left-0 mb-2 w-52 max-h-56 overflow-y-auto rounded-xl bg-slate-900 border border-deck-border shadow-2xl p-1.5 space-y-1">
+            <div className="absolute bottom-full left-0 mb-2 w-60 max-h-60 overflow-y-auto rounded-xl bg-slate-900 border border-deck-border shadow-2xl p-1.5 space-y-1">
               <span className="px-2 py-1 text-[10px] uppercase font-bold text-slate-400 block">
                 Select Destination
               </span>
-              {collections.map(col => (
-                <button
-                  key={col.id}
-                  onClick={() => {
-                    onMoveToCollection(col.id);
-                    setShowCollections(false);
-                  }}
-                  className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-800 hover:text-cyan-400 transition-colors truncate"
-                >
-                  {col.name}
-                </button>
-              ))}
+              <button
+                onClick={() => {
+                  onMoveToCollection('');
+                  setShowCollections(false);
+                }}
+                className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-cyan-400 transition-colors truncate"
+              >
+                Unsorted (Remove from folder)
+              </button>
+              {[...collections]
+                .sort((a, b) =>
+                  CollectionRepository.getFullPathName(collections, a.id).localeCompare(
+                    CollectionRepository.getFullPathName(collections, b.id)
+                  )
+                )
+                .map(col => (
+                  <button
+                    key={col.id}
+                    onClick={() => {
+                      onMoveToCollection(col.id);
+                      setShowCollections(false);
+                    }}
+                    className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-800 hover:text-cyan-400 transition-colors truncate"
+                  >
+                    {CollectionRepository.getFullPathName(collections, col.id)}
+                  </button>
+                ))}
             </div>
           )}
         </div>
@@ -87,8 +107,31 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white transition-colors"
         >
           <Zap className="w-3.5 h-3.5 text-amber-400" />
-          <span>Convert to Quick Links</span>
+          <span className="hidden sm:inline">Quick Links</span>
         </button>
+
+        {/* Convert to Articles */}
+        {onConvertToArticles && (
+          <button
+            onClick={onConvertToArticles}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white transition-colors"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="hidden sm:inline">Articles</span>
+          </button>
+        )}
+
+        {/* Export Selected */}
+        {onExportSelected && (
+          <button
+            onClick={onExportSelected}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-cyan-300 transition-colors"
+            title="Export only selected bookmarks"
+          >
+            <Download className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="hidden sm:inline">Export</span>
+          </button>
+        )}
 
         {/* Add Tag */}
         <div className="relative">

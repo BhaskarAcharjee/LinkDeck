@@ -11,11 +11,11 @@ export class ConversionService {
     const service = detectService(url);
     if (service) {
       if (service.category === 'ai') return 'ai';
-      if (service.category === 'developer' || service.category === 'cloud') return 'development';
+      if (service.category === 'developer' || service.category === 'cloud' || service.category === 'analytics' || service.category === 'monetization') return 'development';
       if (service.category === 'social') return 'social';
       if (service.category === 'design') return 'design';
-      if (service.category === 'media') return 'media';
-      if (service.category === 'shopping') return 'shopping';
+      if (service.category === 'media') return 'google';
+      if (service.category === 'shopping' || service.category === 'finance') return 'shopping';
       if (service.domains.some(d => d.includes('google'))) return 'google';
     }
     return 'utilities';

@@ -114,11 +114,11 @@ export const BookmarkCard: React.FC<BookmarkCardProps> = ({
         }
       }}
       onClick={handleLaunch}
-      className={`group relative bg-deck-bg-card hover:bg-deck-bg-hover/80 border ${
+      className={`group relative bg-deck-bg-card hover:bg-deck-bg-hover/60 border ${
         isSelected
-          ? 'border-cyan-500 ring-1 ring-cyan-500/50 bg-cyan-950/10'
+          ? 'border-cyan-500 ring-1 ring-cyan-500/50 bg-cyan-500/5'
           : 'border-deck-bg-border hover:border-cyan-500/40'
-      } rounded-xl p-4 transition-all duration-200 cursor-pointer shadow-card hover:shadow-card-hover hover:-translate-y-0.5 flex flex-col justify-between`}
+      } rounded-xl p-4 transition-all duration-200 cursor-pointer shadow-sm hover:-translate-y-0.5 flex flex-col justify-between`}
     >
       {/* Top row: Favicon, Account badge, Quick launch button */}
       <div>
@@ -144,7 +144,7 @@ export const BookmarkCard: React.FC<BookmarkCardProps> = ({
             </div>
 
             <div className="flex flex-col">
-              <span className="text-[11px] font-mono text-slate-400 group-hover:text-slate-300 transition truncate max-w-[130px]">
+              <span className="text-[11px] font-mono text-deck-text-muted group-hover:text-deck-text-secondary transition truncate max-w-[130px]">
                 {bookmark.domain}
               </span>
             </div>
@@ -262,13 +262,13 @@ export const BookmarkCard: React.FC<BookmarkCardProps> = ({
         </div>
 
         {/* Title */}
-        <h4 className="text-sm font-semibold text-slate-100 group-hover:text-cyan-300 transition line-clamp-1 mb-1">
+        <h4 className="text-sm font-semibold text-deck-text group-hover:text-deck-accent transition line-clamp-1 mb-1">
           {bookmark.title}
         </h4>
 
         {/* Description or Notes */}
         {bookmark.description && (
-          <p className="text-xs text-slate-400 line-clamp-2 mb-3 leading-relaxed">
+          <p className="text-xs text-deck-text-secondary line-clamp-2 mb-3 leading-relaxed">
             {bookmark.description}
           </p>
         )}

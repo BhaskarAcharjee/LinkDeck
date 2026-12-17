@@ -1,5 +1,15 @@
 import Dexie, { type Table } from 'dexie';
-import type { Bookmark, Project, Collection, AccountProfile, AppSettings, QuickSite, Article } from '../types';
+import type {
+  Bookmark,
+  Project,
+  Collection,
+  AccountProfile,
+  AppSettings,
+  QuickSite,
+  Article,
+  ProjectResourceLink,
+  ProjectPurpose
+} from '../types';
 
 export class LinkDeckDatabase extends Dexie {
   bookmarks!: Table<Bookmark, string>;
@@ -9,6 +19,7 @@ export class LinkDeckDatabase extends Dexie {
   settings!: Table<AppSettings, string>;
   quickSites!: Table<QuickSite, string>;
   articles!: Table<Article, string>;
+  projectResources!: Table<ProjectResourceLink, string>;
 
   constructor() {
     super('LinkDeckDB');
@@ -30,6 +41,62 @@ export class LinkDeckDatabase extends Dexie {
       quickSites: 'id, serviceId, url, cleanUrl, domain, category, accountProfileId, isPinned, isHidden, openCount, lastOpenedAt, sortOrder, createdAt',
       articles: 'id, url, cleanUrl, domain, readingStatus, isFavorite, savedAt, updatedAt, readAt, *tags'
     });
+
+    this.version(3)
+      .stores({
+        bookmarks: 'id, url, cleanUrl, domain, projectId, projectStage, collectionId, accountProfileId, isFavorite, isPinned, isArchived, openCount, lastOpenedAt, createdAt, updatedAt, sortOrder, *tags',
+        projects: 'id, name, slug, defaultAccountProfileId, sortOrder, createdAt',
+        collections: 'id, name, slug, parentId, sortOrder, createdAt',
+        accountProfiles: 'id, name, googleAuthUserIndex, isDefault, createdAt',
+        settings: 'id',
+        quickSites: 'id, serviceId, url, cleanUrl, domain, category, accountProfileId, isPinned, isHidden, openCount, lastOpenedAt, sortOrder, createdAt',
+        articles: 'id, url, cleanUrl, domain, collectionId, readingStatus, isFavorite, savedAt, updatedAt, readAt, *tags',
+        projectResources: 'id, bookmarkId, projectId, [projectId+bookmarkId], purpose, isPinned, sortOrder, createdAt'
+      })
+      .upgrade(async tx => {
+        // Non-destructive migration: create safety snapshot before migrating project links
+        const existingBookmarks = await tx.table('bookmarks').toArray();
+        const existingProjects = await tx.table('projects').toArray();
+        const existingCollections = await tx.table('collections').toArray();
+
+        try {
+          if (typeof localStorage !== 'undefined' && existingBookmarks.length > 0) {
+            localStorage.setItem(
+              'linkdeck_pre_v3_backup',
+              JSON.stringify({
+                migratedAt: Date.now(),
+                bookmarks: existingBookmarks,
+                projects: existingProjects,
+                collections: existingCollections
+              })
+            );
+          }
+        } catch {
+          // Ignore storage quota errors
+        }
+
+        const prTable = tx.table('projectResources');
+        const now = Date.now();
+        let idx = 1;
+        for (const bm of existingBookmarks as Bookmark[]) {
+          if (bm.projectId) {
+            let purpose: ProjectPurpose = 'other';
+            if (bm.projectStage === 'distribution') purpose = 'publishing';
+            else if (bm.projectStage === 'web') purpose = 'website';
+            else if (bm.projectStage) purpose = bm.projectStage as ProjectPurpose;
+
+            await prTable.put({
+              id: `pr_mig_${bm.id}_${bm.projectId}`,
+              bookmarkId: bm.id,
+              projectId: bm.projectId,
+              purpose,
+              isPinned: !!bm.isPinned,
+              sortOrder: idx++,
+              createdAt: bm.createdAt || now
+            });
+          }
+        }
+      });
   }
 }
 

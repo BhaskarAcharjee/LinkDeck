@@ -24,8 +24,13 @@ dist-ssr
 *.sw?
 
 # Personal bookmark imports and generated exports
+local-data/
 src/assets/bookmarks_*.html
 src/assets/linkdeck_organized_bookmarks.html
 src/assets/linkdeck_backup.json
+linkdeck_organized_bookmarks.html
+linkdeck_backup.json
+linkdeck-bookmarks-*.html
+*.bookmarks.html
 scripts/
 

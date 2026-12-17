@@ -1,6 +1,17 @@
 import React from 'react';
 import type { ProjectStage } from '../../core/types';
-import { Rocket, Code, Coins, BarChart, Globe, Folder } from 'lucide-react';
+import {
+  Rocket,
+  Code,
+  Coins,
+  BarChart,
+  Globe,
+  Folder,
+  Server,
+  Palette,
+  BookOpen,
+  Send
+} from 'lucide-react';
 
 interface StageBadgeProps {
   stage?: ProjectStage;
@@ -46,6 +57,41 @@ const STAGE_CONFIG: Record<
     color: 'text-violet-400',
     bg: 'bg-violet-500/10',
     border: 'border-violet-500/20'
+  },
+  backend: {
+    label: 'Backend & Cloud',
+    icon: Server,
+    color: 'text-sky-400',
+    bg: 'bg-sky-500/10',
+    border: 'border-sky-500/20'
+  },
+  publishing: {
+    label: 'Publishing',
+    icon: Send,
+    color: 'text-emerald-400',
+    bg: 'bg-emerald-500/10',
+    border: 'border-emerald-500/20'
+  },
+  design: {
+    label: 'Design',
+    icon: Palette,
+    color: 'text-fuchsia-400',
+    bg: 'bg-fuchsia-500/10',
+    border: 'border-fuchsia-500/20'
+  },
+  website: {
+    label: 'Website',
+    icon: Globe,
+    color: 'text-violet-400',
+    bg: 'bg-violet-500/10',
+    border: 'border-violet-500/20'
+  },
+  documentation: {
+    label: 'Documentation',
+    icon: BookOpen,
+    color: 'text-indigo-400',
+    bg: 'bg-indigo-500/10',
+    border: 'border-indigo-500/20'
   },
   other: {
     label: 'General',

@@ -1,4 +1,14 @@
-import type { Bookmark, Collection, QuickSiteCategory, ProjectStage, ReadingStatus } from '../../core/types';
+import type {
+  AccountProfile,
+  Article,
+  Bookmark,
+  Collection,
+  Project,
+  ProjectStage,
+  QuickSite,
+  QuickSiteCategory,
+  ReadingStatus
+} from '../../core/types';
 import { detectService } from '../routing/serviceRegistry';
 
 export interface ParsedBookmarkItem {
@@ -18,6 +28,8 @@ export interface ParsedBookmarkItem {
   estimatedReadingTime?: number;
   googleAuthUser?: number;
   linkDeckAccount?: string;
+  isPinned?: boolean;
+  shortLabel?: string;
 }
 
 export class NetscapeParser {
@@ -50,7 +62,6 @@ export class NetscapeParser {
       if (service) {
         title = service.name;
       } else if (domain) {
-        // Capitalize domain without TLD: e.g. typingtest.com -> Typingtest
         const parts = domain.split('.');
         const brand = parts.length > 1 ? parts[0] : domain;
         title = brand.charAt(0).toUpperCase() + brand.slice(1);
@@ -63,14 +74,14 @@ export class NetscapeParser {
     let suggestedType: 'quick_site' | 'bookmark' | 'article' = 'bookmark';
     let category: QuickSiteCategory | undefined;
 
-    // Article heuristics (blogs, tutorials, news, medium, dev.to, papers)
     const isArticleDomain = [
       'medium.com',
+      'betterprogramming.pub',
+      'pushing-pixels.org',
       'dev.to',
       'hashnode.dev',
       'freecodecamp.org',
       'data-flair.training',
-      'geeksforgeeks.org',
       'towardsdatascience.com',
       'arxiv.org',
       'ieeexplore.ieee.org',
@@ -80,37 +91,63 @@ export class NetscapeParser {
 
     const isArticlePath =
       pathname.includes('/blog/') ||
+      pathname.includes('/blogs/') ||
       pathname.includes('/article/') ||
       pathname.includes('/news/') ||
       pathname.includes('/tutorial/') ||
       pathname.includes('/guide/') ||
+      pathname.includes('/users-guide') ||
       pathname.includes('/posts/') ||
       /\/\d{4}\/\d{2}\//.test(pathname);
+
+    const isDeepProjectOrAppLink =
+      pathname.includes('/project/') ||
+      pathname.includes('/projects/') ||
+      pathname.includes('/developers/app/') ||
+      pathname.includes('/design/') ||
+      pathname.includes('/billing/') ||
+      pathname.includes('/apis/');
+
+    const isBookmarksBar = folderPath.some(f => f.toLowerCase().includes('bar'));
+    const isLikelyHomepageOrServiceRoot =
+      pathname === '/' ||
+      pathname === '' ||
+      pathname === '/webhp' ||
+      pathname === '/feed/' ||
+      pathname === '/feed' ||
+      pathname === '/overview' ||
+      pathname.startsWith('/chats') ||
+      pathname.startsWith('/chat') ||
+      pathname.startsWith('/app') ||
+      pathname.startsWith('/login') ||
+      pathname.startsWith('/home') ||
+      pathname.startsWith('/u/') && pathname.split('/').filter(Boolean).length <= 3;
 
     if (isArticleDomain && (pathname.length > 1 || isArticlePath)) {
       suggestedType = 'article';
     } else if (isArticlePath) {
       suggestedType = 'article';
     } else if (
-      // Quick Site heuristics:
-      // Recognized service root or major top level tool
-      service && (pathname === '/' || pathname === '' || pathname.startsWith('/chats') || pathname.startsWith('/app') || pathname.startsWith('/login') || pathname.startsWith('/home') || folderPath.some(f => f.toLowerCase().includes('bar')))
+      service &&
+      !isDeepProjectOrAppLink &&
+      (isLikelyHomepageOrServiceRoot || isBookmarksBar)
     ) {
       suggestedType = 'quick_site';
       if (service.category === 'ai') category = 'ai';
-      else if (service.category === 'developer') category = 'development';
-      else if (service.category === 'cloud') category = 'development';
-      else if (service.category === 'social') category = 'social';
+      else if (
+        service.category === 'developer' ||
+        service.category === 'cloud' ||
+        service.category === 'analytics' ||
+        service.category === 'monetization'
+      ) {
+        category = 'development';
+      } else if (service.category === 'social') category = 'social';
       else if (service.category === 'design') category = 'design';
-      else if (service.category === 'media') category = 'media';
-      else if (service.category === 'shopping') category = 'shopping';
+      else if (service.category === 'media') category = 'google';
+      else if (service.category === 'shopping' || service.category === 'finance') category = 'shopping';
       else if (service.domains.some(d => d.includes('google'))) category = 'google';
       else category = 'utilities';
-    } else if (
-      // Root domain in Bookmarks Bar with minimal path
-      folderPath.some(f => f.toLowerCase().includes('bar')) &&
-      (pathname === '/' || pathname === '')
-    ) {
+    } else if (isBookmarksBar && (pathname === '/' || pathname === '')) {
       suggestedType = 'quick_site';
       category = 'utilities';
     }
@@ -154,15 +191,20 @@ export class NetscapeParser {
 
                   const classification = NetscapeParser.classifyItem(href, rawTitle, folderHierarchy);
 
-                  // Extract LinkDeck custom attributes if present
                   const linkdeckType = (a.getAttribute('data-linkdeck-type') as any) || classification.suggestedType;
+                  const explicitCategory = a.getAttribute('data-linkdeck-category') as QuickSiteCategory | null;
                   const collectionName = a.getAttribute('data-linkdeck-collection') || (folderHierarchy[folderHierarchy.length - 1] || undefined);
                   const projectName = a.getAttribute('data-linkdeck-project') || undefined;
                   const projectStage = (a.getAttribute('data-linkdeck-stage') as any) || undefined;
-                  const readingStatus = (a.getAttribute('data-linkdeck-read-state') as any) || (linkdeckType === 'article' ? 'unread' : undefined);
+                  const readingStatus =
+                    (a.getAttribute('data-linkdeck-read-state') as any) ||
+                    (a.getAttribute('data-linkdeck-status') as any) ||
+                    (linkdeckType === 'article' ? 'unread' : undefined);
                   const estimatedReadingTime = a.getAttribute('data-linkdeck-read-time') ? parseInt(a.getAttribute('data-linkdeck-read-time')!, 10) : undefined;
                   const googleAuthUser = a.getAttribute('data-linkdeck-authuser') ? parseInt(a.getAttribute('data-linkdeck-authuser')!, 10) : undefined;
                   const linkDeckAccount = a.getAttribute('data-linkdeck-account') || undefined;
+                  const isPinned = a.getAttribute('data-linkdeck-pinned') === 'true';
+                  const shortLabel = a.getAttribute('data-linkdeck-short-label') || undefined;
 
                   results.push({
                     title: classification.title,
@@ -173,14 +215,16 @@ export class NetscapeParser {
                     icon,
                     suggestedType: linkdeckType,
                     serviceId: classification.serviceId,
-                    category: classification.category,
+                    category: explicitCategory || classification.category,
                     collectionName,
                     projectName,
                     projectStage,
                     readingStatus,
                     estimatedReadingTime,
                     googleAuthUser,
-                    linkDeckAccount
+                    linkDeckAccount,
+                    isPinned,
+                    shortLabel
                   });
                 }
               }
@@ -222,7 +266,6 @@ export class NetscapeParser {
     for (const line of lines) {
       const trimmed = line.trim();
 
-      // Check for folder header <H3 ...>FolderName</H3>
       const h3Match = trimmed.match(/<H3[^>]*>(.*?)<\/H3>/i);
       if (h3Match) {
         const folderName = decodeHtmlEntities(h3Match[1].replace(/<[^>]*>/g, '').trim());
@@ -230,13 +273,11 @@ export class NetscapeParser {
         continue;
       }
 
-      // Check for folder close </DL>
       if (trimmed.toUpperCase().includes('</DL>')) {
         folderStack.pop();
         continue;
       }
 
-      // Check for link <A HREF="url" ...>Title</A>
       const aMatch = trimmed.match(/<A\s+([^>]*HREF=["']([^"']+)["'][^>]*)>(.*?)<\/A>/i);
       if (aMatch) {
         const attrs = aMatch[1];
@@ -249,6 +290,9 @@ export class NetscapeParser {
           const typeMatch = attrs.match(/data-linkdeck-type=["']([^"']+)["']/i);
           const linkdeckType = (typeMatch ? typeMatch[1] : classification.suggestedType) as any;
 
+          const catMatch = attrs.match(/data-linkdeck-category=["']([^"']+)["']/i);
+          const explicitCategory = catMatch ? (catMatch[1] as QuickSiteCategory) : undefined;
+
           const colMatch = attrs.match(/data-linkdeck-collection=["']([^"']+)["']/i);
           const collectionName = colMatch ? decodeHtmlEntities(colMatch[1]) : (folderStack[folderStack.length - 1] || undefined);
 
@@ -258,7 +302,9 @@ export class NetscapeParser {
           const stageMatch = attrs.match(/data-linkdeck-stage=["']([^"']+)["']/i);
           const projectStage = stageMatch ? (stageMatch[1] as any) : undefined;
 
-          const readMatch = attrs.match(/data-linkdeck-read-state=["']([^"']+)["']/i);
+          const readMatch =
+            attrs.match(/data-linkdeck-read-state=["']([^"']+)["']/i) ||
+            attrs.match(/data-linkdeck-status=["']([^"']+)["']/i);
           const readingStatus = readMatch ? (readMatch[1] as any) : (linkdeckType === 'article' ? 'unread' : undefined);
 
           const timeMatch = attrs.match(/data-linkdeck-read-time=["']([^"']+)["']/i);
@@ -270,21 +316,37 @@ export class NetscapeParser {
           const accMatch = attrs.match(/data-linkdeck-account=["']([^"']+)["']/i);
           const linkDeckAccount = accMatch ? accMatch[1] : undefined;
 
+          const pinMatch = attrs.match(/data-linkdeck-pinned=["']([^"']+)["']/i);
+          const isPinned = pinMatch ? pinMatch[1] === 'true' : false;
+
+          const shortLabelMatch = attrs.match(/data-linkdeck-short-label=["']([^"']+)["']/i);
+          const shortLabel = shortLabelMatch ? decodeHtmlEntities(shortLabelMatch[1]) : undefined;
+
+          const dateMatch = attrs.match(/ADD_DATE=["'](\d+)["']/i);
+          const addDate = dateMatch ? parseInt(dateMatch[1], 10) * 1000 : undefined;
+
+          const iconMatch = attrs.match(/ICON=["']([^"']+)["']/i);
+          const icon = iconMatch ? iconMatch[1] : undefined;
+
           results.push({
             title: classification.title,
             url: href,
             domain: classification.domain,
             folderPath: [...folderStack],
+            addDate,
+            icon,
             suggestedType: linkdeckType,
             serviceId: classification.serviceId,
-            category: classification.category,
+            category: explicitCategory || classification.category,
             collectionName,
             projectName,
             projectStage,
             readingStatus,
             estimatedReadingTime,
             googleAuthUser,
-            linkDeckAccount
+            linkDeckAccount,
+            isPinned,
+            shortLabel
           });
         }
       }
@@ -293,42 +355,103 @@ export class NetscapeParser {
     return results;
   }
 
-
   /**
-   * Generates Netscape Bookmark HTML file content for browser export
+   * Generates Chrome-compatible Netscape Bookmark HTML file content.
+   * Preserves LinkDeck metadata via DATA-LINKDECK-* attributes when QuickSites/Articles/Projects are provided.
    */
-  static exportToNetscapeHtml(bookmarks: Bookmark[], collections: Collection[]): string {
-    const colMap = new Map(collections.map(c => [c.id, c.name]));
-    
-    // Group bookmarks by collection
-    const grouped = new Map<string, Bookmark[]>();
-    grouped.set('Bookmarks Bar', []);
-
-    for (const b of bookmarks) {
-      const colName = b.collectionId ? (colMap.get(b.collectionId) || 'Uncategorized') : 'Bookmarks Bar';
-      if (!grouped.has(colName)) {
-        grouped.set(colName, []);
-      }
-      grouped.get(colName)!.push(b);
+  static exportToNetscapeHtml(
+    bookmarks: Bookmark[],
+    collections: Collection[],
+    options?: {
+      quickSites?: QuickSite[];
+      articles?: Article[];
+      projects?: Project[];
+      accounts?: AccountProfile[];
     }
+  ): string {
+    const colMap = new Map(collections.map(c => [c.id, c.name]));
+    const projMap = new Map((options?.projects || []).map(p => [p.id, p.name]));
+    const accMap = new Map((options?.accounts || []).map(a => [a.id, a]));
+    const nowSec = Math.floor(Date.now() / 1000);
 
     let html = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <!-- This is an automatically generated file.
      It will be read and overwritten.
      DO NOT EDIT! -->
 <META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
-<TITLE>Bookmarks</TITLE>
+<TITLE>LinkDeck Bookmarks</TITLE>
 <H1>Bookmarks</H1>
 <DL><p>
 `;
 
+    // 1. Quick Links Folder (if provided)
+    if (options?.quickSites && options.quickSites.length > 0) {
+      html += `    <DT><H3 ADD_DATE="${nowSec}" LAST_MODIFIED="${nowSec}">Quick Links</H3>\n    <DL><p>\n`;
+      for (const qs of options.quickSites) {
+        const itemSec = Math.floor((qs.createdAt || Date.now()) / 1000);
+        const acc = qs.accountProfileId ? accMap.get(qs.accountProfileId) : undefined;
+        let attrs = `HREF="${this.escapeHtml(qs.url)}" ADD_DATE="${itemSec}"`;
+        if (qs.icon) attrs += ` ICON="${this.escapeHtml(qs.icon)}"`;
+        attrs += ` DATA-LINKDECK-TYPE="quick_site" DATA-LINKDECK-CATEGORY="${this.escapeHtml(qs.category)}"`;
+        if (qs.isPinned) attrs += ` DATA-LINKDECK-PINNED="true"`;
+        if (qs.shortLabel) attrs += ` DATA-LINKDECK-SHORT-LABEL="${this.escapeHtml(qs.shortLabel)}"`;
+        if (acc) attrs += ` DATA-LINKDECK-AUTHUSER="${acc.googleAuthUserIndex}" DATA-LINKDECK-ACCOUNT="${this.escapeHtml(acc.id)}"`;
+        html += `        <DT><A ${attrs}>${this.escapeHtml(qs.title)}</A>\n`;
+      }
+      html += `    </DL><p>\n`;
+    }
+
+    // 2. Articles Folder (if provided)
+    if (options?.articles && options.articles.length > 0) {
+      html += `    <DT><H3 ADD_DATE="${nowSec}" LAST_MODIFIED="${nowSec}">Articles &amp; Read Later</H3>\n    <DL><p>\n`;
+      for (const art of options.articles) {
+        const itemSec = Math.floor((art.savedAt || Date.now()) / 1000);
+        let attrs = `HREF="${this.escapeHtml(art.url)}" ADD_DATE="${itemSec}"`;
+        if (art.favicon) attrs += ` ICON="${this.escapeHtml(art.favicon)}"`;
+        attrs += ` DATA-LINKDECK-TYPE="article" DATA-LINKDECK-READ-STATE="${this.escapeHtml(art.readingStatus)}"`;
+        if (art.estimatedReadingTime) attrs += ` DATA-LINKDECK-READ-TIME="${art.estimatedReadingTime}"`;
+        html += `        <DT><A ${attrs}>${this.escapeHtml(art.title)}</A>\n`;
+      }
+      html += `    </DL><p>\n`;
+    }
+
+    // 3. Group Bookmarks by Project or Collection
+    const grouped = new Map<string, Bookmark[]>();
+    grouped.set('Bookmarks Bar', []);
+
+    for (const b of bookmarks) {
+      const projName = b.projectId ? projMap.get(b.projectId) : undefined;
+      const folderName = projName
+        ? `Project · ${projName}`
+        : b.collectionId
+        ? colMap.get(b.collectionId) || 'Uncategorized'
+        : 'Bookmarks Bar';
+      if (!grouped.has(folderName)) {
+        grouped.set(folderName, []);
+      }
+      grouped.get(folderName)!.push(b);
+    }
+
     for (const [folderName, items] of grouped.entries()) {
       if (items.length === 0) continue;
-      const nowSec = Math.floor(Date.now() / 1000);
       html += `    <DT><H3 ADD_DATE="${nowSec}" LAST_MODIFIED="${nowSec}">${this.escapeHtml(folderName)}</H3>\n    <DL><p>\n`;
       for (const item of items) {
         const itemSec = Math.floor((item.createdAt || Date.now()) / 1000);
-        html += `        <DT><A HREF="${this.escapeHtml(item.url)}" ADD_DATE="${itemSec}">${this.escapeHtml(item.title)}</A>\n`;
+        const acc = item.accountProfileId ? accMap.get(item.accountProfileId) : undefined;
+        const projName = item.projectId ? projMap.get(item.projectId) : undefined;
+        const colName = item.collectionId ? colMap.get(item.collectionId) : undefined;
+
+        let attrs = `HREF="${this.escapeHtml(item.url)}" ADD_DATE="${itemSec}"`;
+        if (item.favicon) attrs += ` ICON="${this.escapeHtml(item.favicon)}"`;
+        if (options?.quickSites || options?.articles || projName || colName || acc) {
+          attrs += ` DATA-LINKDECK-TYPE="bookmark"`;
+          if (colName) attrs += ` DATA-LINKDECK-COLLECTION="${this.escapeHtml(colName)}"`;
+          if (projName) attrs += ` DATA-LINKDECK-PROJECT="${this.escapeHtml(projName)}"`;
+          if (item.projectStage) attrs += ` DATA-LINKDECK-STAGE="${this.escapeHtml(item.projectStage)}"`;
+          if (acc) attrs += ` DATA-LINKDECK-AUTHUSER="${acc.googleAuthUserIndex}" DATA-LINKDECK-ACCOUNT="${this.escapeHtml(acc.id)}"`;
+        }
+
+        html += `        <DT><A ${attrs}>${this.escapeHtml(item.title)}</A>\n`;
       }
       html += `    </DL><p>\n`;
     }

@@ -11,9 +11,11 @@ import {
   Trash2,
   CornerDownLeft,
   X,
-  BookOpen
+  BookOpen,
+  Folder,
+  Tag
 } from 'lucide-react';
-import type { Bookmark, Project, Collection, AccountProfile, QuickSite, Article } from '../../core/types';
+import type { Bookmark, Project, Collection, AccountProfile, QuickSite, Article, QuickSiteCategory } from '../../core/types';
 import { LocalSearchEngine, type UniversalSearchResult } from '../../services/search/searchEngine';
 import { ServiceIcon } from '../common/ServiceIcon';
 import { BrandIcon } from '../common/BrandIcon';
@@ -33,6 +35,8 @@ interface CommandPaletteProps {
   onOpenQuickSite?: (site: QuickSite, account?: AccountProfile) => void;
   onOpenArticle?: (article: Article) => void;
   onSelectProject?: (project: Project) => void;
+  onSelectCollection?: (collection: Collection) => void;
+  onSelectCategory?: (category: QuickSiteCategory) => void;
   onNewBookmark: () => void;
   onNewProject: () => void;
   onOpenRoutingLab: () => void;
@@ -55,6 +59,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenQuickSite,
   onOpenArticle,
   onSelectProject,
+  onSelectCollection,
+  onSelectCategory,
   onNewBookmark,
   onNewProject,
   onOpenRoutingLab,
@@ -214,6 +220,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       if (onSelectProject) {
         onSelectProject(result.item as Project);
       }
+    } else if (result.type === 'collection') {
+      if (onSelectCollection) {
+        onSelectCollection(result.item as Collection);
+      }
+    } else if (result.type === 'category' && result.categoryId) {
+      if (onSelectCategory) {
+        onSelectCategory(result.categoryId);
+      }
     } else {
       onOpenBookmark(result.item as Bookmark, result.account);
     }
@@ -341,6 +355,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                           <BookOpen className="w-4 h-4 text-emerald-400" />
                         ) : result.type === 'project' ? (
                           <Layers className="w-4 h-4 text-indigo-400" />
+                        ) : result.type === 'collection' ? (
+                          <Folder className="w-4 h-4 text-amber-400" />
+                        ) : result.type === 'category' ? (
+                          <Tag className="w-4 h-4 text-cyan-400" />
                         ) : (
                           <ServiceIcon url={result.url || ''} size={18} />
                         )}

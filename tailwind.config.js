@@ -10,12 +10,24 @@ export default {
       colors: {
         deck: {
           bg: {
-            DEFAULT: '#0B0D13',
-            card: '#121620',
-            elevated: '#171C28',
-            hover: '#1D2333',
-            border: '#242C3E',
-            borderLight: '#323D54'
+            DEFAULT: 'rgb(var(--deck-bg) / <alpha-value>)',
+            card: 'rgb(var(--deck-card) / <alpha-value>)',
+            elevated: 'rgb(var(--deck-elevated) / <alpha-value>)',
+            hover: 'rgb(var(--deck-hover) / <alpha-value>)',
+            border: 'rgb(var(--deck-border) / <alpha-value>)',
+            borderLight: 'rgb(var(--deck-border-light) / <alpha-value>)'
+          },
+          card: 'rgb(var(--deck-card) / <alpha-value>)',
+          elevated: 'rgb(var(--deck-elevated) / <alpha-value>)',
+          hover: 'rgb(var(--deck-hover) / <alpha-value>)',
+          border: 'rgb(var(--deck-border) / <alpha-value>)',
+          text: {
+            DEFAULT: 'rgb(var(--deck-text) / <alpha-value>)',
+            secondary: 'rgb(var(--deck-text-secondary) / <alpha-value>)',
+            muted: 'rgb(var(--deck-text-muted) / <alpha-value>)'
+          },
+          accent: {
+            DEFAULT: 'rgb(var(--deck-accent) / <alpha-value>)'
           },
           cyan: {
             DEFAULT: '#06B6D4',

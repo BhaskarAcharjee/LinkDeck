@@ -2,25 +2,41 @@ import { useState, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import confetti from 'canvas-confetti';
 import { db, seedInitialDataIfNeeded } from './core/db/database';
-import type { Bookmark, Project, AccountProfile, ProjectStage, QuickSite, Article } from './core/types';
+import type {
+  Bookmark,
+  Project,
+  AccountProfile,
+  ProjectStage,
+  QuickSite,
+  QuickSiteCategory,
+  Article,
+  LinkType
+} from './core/types';
 import { BookmarkRepository } from './core/repositories/BookmarkRepository';
 import { ProjectRepository } from './core/repositories/ProjectRepository';
+import {
+  ProjectResourceRepository,
+  normalizeProjectPurpose
+} from './core/repositories/ProjectResourceRepository';
 import { AccountRepository } from './core/repositories/AccountRepository';
 import { SettingsRepository } from './core/repositories/SettingsRepository';
 import { QuickSiteRepository } from './core/repositories/QuickSiteRepository';
 import { ArticleRepository } from './core/repositories/ArticleRepository';
 import { GoogleAccountRouter } from './services/routing/GoogleAccountRouter';
+import type { ExportScopeRequest } from './services/import-export/exportService';
 
 // UI Components
+import { AppSidebar, type AppView } from './components/layout/AppSidebar';
 import { AppHeader } from './components/layout/AppHeader';
-import { QuickSitesSection } from './components/dashboard/QuickSitesSection';
-import { QuickLaunchBar } from './components/dashboard/QuickLaunchBar';
-import { ActiveProjectsSection } from './components/dashboard/ActiveProjectsSection';
-import { FavoritesAndRecentSection } from './components/dashboard/FavoritesAndRecentSection';
-import { ReadLaterSection } from './components/dashboard/ReadLaterSection';
+import { LaunchpadHome } from './components/dashboard/LaunchpadHome';
+import { QuickLinksView } from './components/quick-links/QuickLinksView';
+import { QuickSiteEditPopover } from './components/quick-links/QuickSiteEditPopover';
+import { BookmarksView } from './components/bookmarks/BookmarksView';
+import { ProjectsView } from './components/projects/ProjectsView';
 import { ProjectDetailView } from './components/projects/ProjectDetailView';
 import { CollectionsView } from './components/collections/CollectionsView';
 import { ArticlesView } from './components/articles/ArticlesView';
+import { SettingsView } from './components/settings/SettingsView';
 import { CommandPalette } from './components/palette/CommandPalette';
 import { BookmarkFormModal } from './components/bookmarks/BookmarkFormModal';
 import { ProjectFormModal } from './components/projects/ProjectFormModal';
@@ -34,7 +50,6 @@ import { ConfirmDeleteModal } from './components/common/ConfirmDeleteModal';
 import { ItemContextMenu, type ContextMenuItem } from './components/common/ItemContextMenu';
 import { DropConvertModal } from './components/common/DropConvertModal';
 import { BulkActionBar } from './components/bookmarks/BulkActionBar';
-import { SmartSuggestionsBar } from './components/dashboard/SmartSuggestionsBar';
 import { UndoToast } from './components/common/UndoToast';
 import { UndoManager } from './services/undo/undoManager';
 import { ConversionService } from './services/conversion/conversionService';
@@ -46,13 +61,21 @@ export function App() {
   const articles = useLiveQuery(() => db.articles.orderBy('savedAt').reverse().toArray()) || [];
   const projects = useLiveQuery(() => db.projects.orderBy('sortOrder').toArray()) || [];
   const collections = useLiveQuery(() => db.collections.orderBy('sortOrder').toArray()) || [];
+  const projectResources = useLiveQuery(() => db.projectResources.orderBy('sortOrder').toArray()) || [];
   const accounts = useLiveQuery(() => AccountRepository.getAll()) || [];
   const settings = useLiveQuery(() => db.settings.get('current'));
 
-  // Active view state
-  const [currentView, setCurrentView] = useState<'dashboard' | 'project' | 'collections' | 'articles'>('dashboard');
+  // Navigation & Sidebar State
+  const [currentView, setCurrentView] = useState<AppView>('home');
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
-  const [activeAccountProfileId] = useState<string | null>(null);
+  const [quickLinksCategoryFilter, setQuickLinksCategoryFilter] = useState<QuickSiteCategory | 'all'>('all');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('linkdeck_sidebar_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   // Context Menu State
   const [contextMenu, setContextMenu] = useState<{
@@ -61,10 +84,13 @@ export function App() {
     y: number;
   } | null>(null);
 
+  // Quick Site lightweight edit popover state
+  const [editingQuickSite, setEditingQuickSite] = useState<QuickSite | null>(null);
+
   // Drop Convert Bookmark State
   const [dropConvertBookmark, setDropConvertBookmark] = useState<Bookmark | null>(null);
 
-  // Multi-Selection State for Dashboard Bookmarks
+  // Multi-Selection State for Bookmarks
   const [selectedBookmarkIds, setSelectedBookmarkIds] = useState<Set<string>>(new Set());
 
   // Modal states
@@ -72,6 +98,8 @@ export function App() {
   const [isBookmarkModalOpen, setIsBookmarkModalOpen] = useState(false);
   const [editingBookmark, setEditingBookmark] = useState<Bookmark | null>(null);
   const [presetUrlForBookmark, setPresetUrlForBookmark] = useState<string>('');
+  const [presetLinkType, setPresetLinkType] = useState<LinkType>('bookmark');
+  const [presetQuickCategory, setPresetQuickCategory] = useState<QuickSiteCategory | undefined>(undefined);
   const [presetProjectId, setPresetProjectId] = useState<string | undefined>(undefined);
   const [presetStage, setPresetStage] = useState<ProjectStage | undefined>(undefined);
   const [presetCollectionId, setPresetCollectionId] = useState<string | undefined>(undefined);
@@ -82,12 +110,19 @@ export function App() {
   const [isRoutingLabOpen, setIsRoutingLabOpen] = useState(false);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [isImportExportOpen, setIsImportExportOpen] = useState(false);
-
-  // Delete All confirmation modal state
+  const [importExportInitialTab, setImportExportInitialTab] = useState<'import' | 'export'>('import');
+  const [importExportScope, setImportExportScope] = useState<ExportScopeRequest | undefined>(undefined);
   const [isConfirmDeleteAllOpen, setIsConfirmDeleteAllOpen] = useState(false);
+
+  const openScopedExport = (scope: ExportScopeRequest) => {
+    setImportExportInitialTab('export');
+    setImportExportScope(scope);
+    setIsImportExportOpen(true);
+  };
 
   // Floating account picker for "Ask Every Time"
   const [pickingAccountForBookmark, setPickingAccountForBookmark] = useState<Bookmark | null>(null);
+  const [pickingAccountForQuickSite, setPickingAccountForQuickSite] = useState<QuickSite | null>(null);
 
   // Initialize database with starter data if empty
   useEffect(() => {
@@ -103,22 +138,19 @@ export function App() {
     } else if (theme === 'light') {
       root.classList.remove('dark');
     } else {
-      // System
       const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      if (prefersDark) {
-        root.classList.add('dark');
-      } else {
-        root.classList.remove('dark');
-      }
+      if (prefersDark) root.classList.add('dark');
+      else root.classList.remove('dark');
     }
   }, [settings?.theme]);
 
   // Global Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
       if (
         (e.key === 'k' && (e.ctrlKey || e.metaKey)) ||
-        (e.key === '/' && (e.target as HTMLElement).tagName !== 'INPUT' && (e.target as HTMLElement).tagName !== 'TEXTAREA')
+        (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT')
       ) {
         e.preventDefault();
         setIsPaletteOpen(prev => !prev);
@@ -130,6 +162,7 @@ export function App() {
         e.preventDefault();
         setEditingBookmark(null);
         setPresetUrlForBookmark('');
+        setPresetLinkType('bookmark');
         setIsBookmarkModalOpen(true);
       }
     };
@@ -138,10 +171,20 @@ export function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const handleToggleSidebar = () => {
+    setSidebarCollapsed(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem('linkdeck_sidebar_collapsed', String(next));
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  };
+
   // Active account resolution
-  const activeAccount = activeAccountProfileId
-    ? accounts.find(a => a.id === activeAccountProfileId)
-    : accounts.find(a => a.isDefault) || accounts[0];
+  const activeAccount = accounts.find(a => a.isDefault) || accounts[0];
 
   // Link Launch Executor
   const handleOpenBookmark = async (bookmark: Bookmark, chosenAccount?: AccountProfile) => {
@@ -155,23 +198,38 @@ export function App() {
     }
 
     const { resolvedUrl } = GoogleAccountRouter.resolve(bookmark.url, targetAccount);
-
-    // Record open metrics locally
     await BookmarkRepository.recordOpen(bookmark.id);
-
-    // Launch in browser
     window.open(resolvedUrl, '_blank', 'noopener,noreferrer');
   };
 
-  // Open "Ask Every Time" picker
-  const handleRequestAccountPick = (bookmark: Bookmark) => {
-    setPickingAccountForBookmark(bookmark);
+  // Quick Site Launch Executor
+  const handleOpenQuickSite = async (site: QuickSite, chosenAccount?: AccountProfile) => {
+    if (!chosenAccount && site.accountProfileId === 'ask') {
+      setPickingAccountForQuickSite(site);
+      return;
+    }
+
+    let targetAccount = chosenAccount;
+    if (!targetAccount) {
+      if (site.accountProfileId && site.accountProfileId !== 'default' && site.accountProfileId !== 'ask') {
+        targetAccount = accounts.find(a => a.id === site.accountProfileId);
+      } else if (activeAccount && site.accountProfileId !== 'default') {
+        targetAccount = activeAccount;
+      }
+    }
+
+    const { resolvedUrl } = GoogleAccountRouter.resolve(site.url, targetAccount);
+    await QuickSiteRepository.recordOpen(site.id);
+    window.open(resolvedUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handleAccountPicked = (account?: AccountProfile) => {
     if (pickingAccountForBookmark) {
       handleOpenBookmark(pickingAccountForBookmark, account);
       setPickingAccountForBookmark(null);
+    } else if (pickingAccountForQuickSite) {
+      handleOpenQuickSite(pickingAccountForQuickSite, account);
+      setPickingAccountForQuickSite(null);
     }
   };
 
@@ -218,26 +276,11 @@ export function App() {
         color: data.color!,
         defaultAccountProfileId: data.defaultAccountProfileId,
         tags: data.tags || [],
+        customGroups: data.customGroups,
         sortOrder: projects.length + 1
       });
     }
     setEditingProject(null);
-  };
-
-  // Quick Site Launch Executor
-  const handleOpenQuickSite = async (site: QuickSite, chosenAccount?: AccountProfile) => {
-    let targetAccount = chosenAccount;
-    if (!targetAccount) {
-      if (site.accountProfileId && site.accountProfileId !== 'default' && site.accountProfileId !== 'ask') {
-        targetAccount = accounts.find(a => a.id === site.accountProfileId);
-      } else if (activeAccount && site.accountProfileId !== 'default') {
-        targetAccount = activeAccount;
-      }
-    }
-
-    const { resolvedUrl } = GoogleAccountRouter.resolve(site.url, targetAccount);
-    await QuickSiteRepository.recordOpen(site.id);
-    window.open(resolvedUrl, '_blank', 'noopener,noreferrer');
   };
 
   // Article Launch Executor
@@ -248,7 +291,7 @@ export function App() {
     window.open(article.url, '_blank', 'noopener,noreferrer');
   };
 
-  // Delete All (Bookmarks, Quick Sites, Articles)
+  // Delete All
   const handleConfirmDeleteAll = async () => {
     await BookmarkRepository.deleteAll();
     await QuickSiteRepository.deleteAll();
@@ -262,10 +305,10 @@ export function App() {
     await SettingsRepository.update({ theme: nextTheme });
   };
 
-  // Load Developer Starter Pack explicitly
+  // Load Developer Starter Pack
   const handleLoadStarterPack = async () => {
     await seedInitialDataIfNeeded(true);
-    confetti({ particleCount: 100, spread: 80, origin: { y: 0.5 } });
+    confetti({ particleCount: 90, spread: 75, origin: { y: 0.5 } });
   };
 
   // Context Menu Trigger Handlers
@@ -315,6 +358,14 @@ export function App() {
     }
   };
 
+  const handleSetDefaultAccount = async (item: ContextMenuItem, accountId?: string) => {
+    if (item.type === 'quick_site') {
+      await QuickSiteRepository.update(item.data.id, { accountProfileId: accountId });
+    } else if (item.type === 'bookmark') {
+      await BookmarkRepository.update(item.data.id, { accountProfileId: accountId });
+    }
+  };
+
   const handleConvertItem = async (
     item: ContextMenuItem,
     targetType: 'bookmark' | 'quick_site' | 'article',
@@ -324,7 +375,7 @@ export function App() {
     if (item.type === 'bookmark') {
       if (targetType === 'quick_site') {
         const qs = await ConversionService.bookmarkToQuickSite(item.data, { duplicate });
-        UndoManager.push(duplicate ? `Duplicated "${item.data.title}" as Quick Site` : `Converted "${item.data.title}" to Quick Site`, async () => {
+        UndoManager.push(duplicate ? `Duplicated "${item.data.title}" as Quick Link` : `Converted "${item.data.title}" to Quick Link`, async () => {
           if (!duplicate) await ConversionService.quickSiteToBookmark(qs, item.data.collectionId);
           else await QuickSiteRepository.delete(qs.id);
         });
@@ -358,7 +409,7 @@ export function App() {
         });
       } else if (targetType === 'quick_site') {
         const qs = await ConversionService.articleToQuickSite(item.data, { duplicate });
-        UndoManager.push(duplicate ? `Duplicated "${item.data.title}" as Quick Site` : `Converted "${item.data.title}" to Quick Site`, async () => {
+        UndoManager.push(duplicate ? `Duplicated "${item.data.title}" as Quick Link` : `Converted "${item.data.title}" to Quick Link`, async () => {
           if (!duplicate) await ConversionService.quickSiteToArticle(qs);
           else await QuickSiteRepository.delete(qs.id);
         });
@@ -393,24 +444,7 @@ export function App() {
       setEditingBookmark(item.data);
       setIsBookmarkModalOpen(true);
     } else if (item.type === 'quick_site') {
-      setEditingBookmark({
-        id: item.data.id,
-        title: item.data.title,
-        url: item.data.url,
-        cleanUrl: item.data.cleanUrl,
-        domain: item.data.domain,
-        favicon: item.data.icon,
-        accountProfileId: item.data.accountProfileId,
-        tags: [],
-        isFavorite: item.data.isPinned,
-        isPinned: item.data.isPinned,
-        isArchived: false,
-        openCount: item.data.openCount,
-        createdAt: item.data.createdAt,
-        updatedAt: item.data.updatedAt,
-        sortOrder: item.data.sortOrder
-      });
-      setIsBookmarkModalOpen(true);
+      setEditingQuickSite(item.data);
     } else if (item.type === 'article') {
       setEditingBookmark({
         id: item.data.id,
@@ -439,12 +473,12 @@ export function App() {
     const bm = dropConvertBookmark;
     const qs = await ConversionService.bookmarkToQuickSite(bm, { duplicate: false });
     setDropConvertBookmark(null);
-    UndoManager.push(`Converted "${bm.title}" to Quick Site`, async () => {
+    UndoManager.push(`Converted "${bm.title}" to Quick Link`, async () => {
       await ConversionService.quickSiteToBookmark(qs, bm.collectionId);
     });
   };
 
-  // Bulk actions on dashboard
+  // Bulk actions
   const handleToggleSelectBookmark = (bookmarkId: string) => {
     const next = new Set(selectedBookmarkIds);
     if (next.has(bookmarkId)) next.delete(bookmarkId);
@@ -453,16 +487,17 @@ export function App() {
   };
 
   const handleBulkMove = async (colId: string) => {
+    const normalizedColId = colId || undefined;
     const ids = Array.from(selectedBookmarkIds);
-    const targetCol = collections.find(c => c.id === colId);
+    const targetCol = normalizedColId ? collections.find(c => c.id === normalizedColId) : undefined;
     const previousCols = new Map(bookmarks.filter(b => ids.includes(b.id)).map(b => [b.id, b.collectionId]));
 
     for (const id of ids) {
-      await BookmarkRepository.update(id, { collectionId: colId });
+      await BookmarkRepository.update(id, { collectionId: normalizedColId });
     }
     setSelectedBookmarkIds(new Set());
 
-    UndoManager.push(`Moved ${ids.length} bookmarks to ${targetCol?.name || 'collection'}`, async () => {
+    UndoManager.push(`Moved ${ids.length} bookmarks to ${targetCol?.name || 'Unsorted'}`, async () => {
       for (const [bmId, oldColId] of previousCols.entries()) {
         await BookmarkRepository.update(bmId, { collectionId: oldColId });
       }
@@ -472,14 +507,19 @@ export function App() {
   const handleBulkConvertToQuickLinks = async () => {
     const ids = Array.from(selectedBookmarkIds);
     const bms = bookmarks.filter(b => ids.includes(b.id));
-
     for (const bm of bms) {
       await ConversionService.bookmarkToQuickSite(bm, { duplicate: false });
     }
     setSelectedBookmarkIds(new Set());
-    UndoManager.push(`Converted ${ids.length} bookmarks to Quick Sites`, async () => {
-      // Undo handled by individual conversions
-    });
+  };
+
+  const handleBulkConvertToArticles = async () => {
+    const ids = Array.from(selectedBookmarkIds);
+    const bms = bookmarks.filter(b => ids.includes(b.id));
+    for (const bm of bms) {
+      await ConversionService.bookmarkToArticle(bm, { duplicate: false });
+    }
+    setSelectedBookmarkIds(new Set());
   };
 
   const handleBulkAddTag = async (tag: string) => {
@@ -503,126 +543,281 @@ export function App() {
     }
   };
 
+  const handleNavigate = (view: AppView) => {
+    setCurrentView(view);
+    if (view !== 'project') setActiveProjectId(null);
+    if (view === 'quick_links') setQuickLinksCategoryFilter('all');
+  };
+
+  const openNewLinkModal = (type: LinkType = 'bookmark', category?: QuickSiteCategory) => {
+    setEditingBookmark(null);
+    setPresetUrlForBookmark('');
+    setPresetLinkType(type);
+    setPresetQuickCategory(category);
+    setIsBookmarkModalOpen(true);
+  };
+
   const selectedProject = projects.find(p => p.id === activeProjectId);
+  const isEmptyDatabase = bookmarks.length === 0 && quickSites.length === 0 && articles.length === 0;
 
   return (
-    <div className="min-h-screen bg-deck-bg text-slate-100 bg-grid-pattern pb-16">
-      {/* Header */}
-      <AppHeader
+    <div className="min-h-screen bg-deck-bg text-deck-text bg-grid-pattern flex">
+      {/* Compact Sidebar Navigation */}
+      <AppSidebar
+        currentView={currentView}
+        onNavigate={handleNavigate}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={handleToggleSidebar}
         activeAccount={activeAccount}
-        onOpenPalette={() => setIsPaletteOpen(true)}
-        onNewBookmark={() => {
-          setEditingBookmark(null);
-          setPresetUrlForBookmark('');
-          setIsBookmarkModalOpen(true);
-        }}
-        onOpenRoutingLab={() => setIsRoutingLabOpen(true)}
         onOpenAccountManager={() => setIsAccountModalOpen(true)}
-        onOpenImportExport={() => setIsImportExportOpen(true)}
         theme={settings?.theme || 'dark'}
         onToggleTheme={handleToggleTheme}
-        currentView={currentView}
-        onNavigateView={view => {
-          setCurrentView(view);
-          setActiveProjectId(null);
+        counts={{
+          quickLinks: quickSites.filter(s => !s.isHidden).length,
+          bookmarks: bookmarks.filter(b => !b.isArchived).length,
+          projects: projects.length,
+          unreadArticles: articles.filter(a => a.readingStatus === 'unread').length,
+          collections: collections.length
         }}
       />
 
-      {/* Main Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
-        {bookmarks.length === 0 && quickSites.length === 0 && articles.length === 0 ? (
-          // Empty state on fresh run or after delete all
-          <StarterPackPrompt
-            onLoadStarterPack={handleLoadStarterPack}
-            onImportBookmarks={() => setIsImportExportOpen(true)}
-            onNewBookmark={() => {
-              setEditingBookmark(null);
-              setIsBookmarkModalOpen(true);
-            }}
-          />
-        ) : currentView === 'articles' ? (
-          // Full Articles / Read Later View
-          <ArticlesView
-            articles={articles}
-            onOpenArticle={handleOpenArticle}
-            onNewArticle={() => {
-              setEditingBookmark(null);
-              setPresetUrlForBookmark('');
-              setIsBookmarkModalOpen(true);
-            }}
-            onBackToDashboard={() => setCurrentView('dashboard')}
-            onContextMenu={handleOpenContextMenuForArticle}
-          />
-        ) : currentView === 'project' && selectedProject ? (
-          // Project Workspace View
-          <ProjectDetailView
-            project={selectedProject}
-            bookmarks={bookmarks}
-            accounts={accounts}
-            collections={collections}
-            onBack={() => {
-              setCurrentView('dashboard');
-              setActiveProjectId(null);
-            }}
-            onEditProject={proj => {
-              setEditingProject(proj);
-              setIsProjectModalOpen(true);
-            }}
-            onDeleteProject={async id => {
-              await ProjectRepository.delete(id);
-              setCurrentView('dashboard');
-            }}
-            onNewBookmarkForProject={(projId, stage) => {
-              setEditingBookmark(null);
-              setPresetProjectId(projId);
-              setPresetStage(stage);
-              setIsBookmarkModalOpen(true);
-            }}
-            onEditBookmark={b => {
-              setEditingBookmark(b);
-              setIsBookmarkModalOpen(true);
-            }}
-            onDeleteBookmark={async id => {
-              await BookmarkRepository.delete(id);
-            }}
-            onRequestAccountPick={handleRequestAccountPick}
-            onOpenBookmark={handleOpenBookmark}
-          />
-        ) : currentView === 'collections' ? (
-          // Collections View
-          <CollectionsView
-            collections={collections}
-            bookmarks={bookmarks}
-            projects={projects}
-            accounts={accounts}
-            onEditBookmark={b => {
-              setEditingBookmark(b);
-              setIsBookmarkModalOpen(true);
-            }}
-            onDeleteBookmark={async id => {
-              await BookmarkRepository.delete(id);
-            }}
-            onRequestAccountPick={handleRequestAccountPick}
-            onOpenBookmark={handleOpenBookmark}
-            onNewBookmark={colId => {
-              setEditingBookmark(null);
-              setPresetCollectionId(colId);
-              setIsBookmarkModalOpen(true);
-            }}
-            onRefresh={() => {}}
-            onBookmarkContextMenu={handleOpenContextMenuForBookmark}
-          />
-        ) : (
-          // Primary Developer Dashboard
-          <div className="space-y-8">
-            {/* Smart Suggestions Bar (Non-intrusive) */}
-            <SmartSuggestionsBar
-              bookmarks={bookmarks}
+      {/* Main Content Shell */}
+      <div className="flex-1 min-w-0 flex flex-col pb-16 md:pb-0">
+        <AppHeader
+          activeAccount={activeAccount}
+          onOpenPalette={() => setIsPaletteOpen(true)}
+          onNewBookmark={() => openNewLinkModal('bookmark')}
+          onOpenRoutingLab={() => setIsRoutingLabOpen(true)}
+          onOpenAccountManager={() => setIsAccountModalOpen(true)}
+          onOpenImportExport={() => setIsImportExportOpen(true)}
+          currentView={currentView}
+          onNavigateView={handleNavigate}
+        />
+
+        <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+          {isEmptyDatabase && currentView !== 'settings' ? (
+            <StarterPackPrompt
+              onLoadStarterPack={handleLoadStarterPack}
+              onImportBookmarks={() => setIsImportExportOpen(true)}
+              onNewBookmark={() => openNewLinkModal('bookmark')}
+            />
+          ) : currentView === 'quick_links' ? (
+            <QuickLinksView
               quickSites={quickSites}
+              accounts={accounts}
+              initialCategory={quickLinksCategoryFilter}
+              onOpenSite={handleOpenQuickSite}
+              onAddQuickSite={cat => openNewLinkModal('quick_site', cat)}
+              onContextMenu={handleOpenContextMenuForQuickSite}
+            />
+          ) : currentView === 'bookmarks' ? (
+            <BookmarksView
+              bookmarks={bookmarks}
+              projects={projects}
+              projectResources={projectResources}
               collections={collections}
+              accounts={accounts}
+              selectedBookmarkIds={selectedBookmarkIds}
+              onToggleSelectBookmark={handleToggleSelectBookmark}
+              onSelectAllBookmarks={ids => setSelectedBookmarkIds(new Set(ids))}
+              onNewBookmark={() => openNewLinkModal('bookmark')}
+              onExportFiltered={filtered =>
+                openScopedExport({
+                  type: 'filtered',
+                  filteredBookmarks: filtered,
+                  label: `Filtered Bookmarks (${filtered.length})`
+                })
+              }
+              onEditBookmark={b => {
+                setEditingBookmark(b);
+                setIsBookmarkModalOpen(true);
+              }}
+              onDeleteBookmark={async id => {
+                const bm = bookmarks.find(b => b.id === id);
+                await BookmarkRepository.delete(id);
+                if (bm) {
+                  UndoManager.push(`Deleted "${bm.title}"`, async () => {
+                    await BookmarkRepository.create(bm);
+                  });
+                }
+              }}
+              onOpenBookmark={handleOpenBookmark}
+              onRequestAccountPick={bm => setPickingAccountForBookmark(bm)}
+              onBookmarkContextMenu={handleOpenContextMenuForBookmark}
+            />
+          ) : currentView === 'projects' ? (
+            <ProjectsView
+              projects={projects}
+              bookmarks={bookmarks}
+              projectResources={projectResources}
+              accounts={accounts}
+              onSelectProject={proj => {
+                setActiveProjectId(proj.id);
+                setCurrentView('project');
+              }}
+              onNewProject={() => {
+                setEditingProject(null);
+                setIsProjectModalOpen(true);
+              }}
+              onExportProject={proj =>
+                openScopedExport({
+                  type: 'project',
+                  projectId: proj.id,
+                  label: proj.name
+                })
+              }
+              onOpenBookmark={handleOpenBookmark}
+              onRequestAccountPick={bm => setPickingAccountForBookmark(bm)}
+              onBookmarkContextMenu={handleOpenContextMenuForBookmark}
+            />
+          ) : currentView === 'project' && selectedProject ? (
+            <ProjectDetailView
+              project={selectedProject}
+              bookmarks={bookmarks}
+              projectResources={projectResources}
+              accounts={accounts}
+              collections={collections}
+              onBack={() => {
+                setCurrentView('projects');
+                setActiveProjectId(null);
+              }}
+              onEditProject={proj => {
+                setEditingProject(proj);
+                setIsProjectModalOpen(true);
+              }}
+              onDeleteProject={async id => {
+                await ProjectRepository.delete(id);
+                setCurrentView('projects');
+              }}
+              onExportProject={proj =>
+                openScopedExport({
+                  type: 'project',
+                  projectId: proj.id,
+                  label: proj.name
+                })
+              }
+              onNewBookmarkForProject={(projId, stage) => {
+                setEditingBookmark(null);
+                setPresetProjectId(projId);
+                setPresetStage(stage);
+                setPresetLinkType('bookmark');
+                setIsBookmarkModalOpen(true);
+              }}
+              onLinkExistingBookmark={async (bookmarkId, projectId, purpose) => {
+                await ProjectResourceRepository.linkBookmark({ bookmarkId, projectId, purpose });
+              }}
+              onUnlinkBookmark={async (projectId, bookmarkId) => {
+                await ProjectResourceRepository.unlinkBookmark(projectId, bookmarkId);
+              }}
+              onTogglePinLink={async linkId => {
+                await ProjectResourceRepository.togglePin(linkId);
+              }}
+              onEditBookmark={b => {
+                setEditingBookmark(b);
+                setIsBookmarkModalOpen(true);
+              }}
+              onDeleteBookmark={async id => {
+                await BookmarkRepository.delete(id);
+              }}
+              onRequestAccountPick={bm => setPickingAccountForBookmark(bm)}
+              onOpenBookmark={handleOpenBookmark}
+              onBookmarkContextMenu={handleOpenContextMenuForBookmark}
+            />
+          ) : currentView === 'articles' ? (
+            <ArticlesView
+              articles={articles}
+              onOpenArticle={handleOpenArticle}
+              onNewArticle={() => openNewLinkModal('article')}
+              onBackToDashboard={() => setCurrentView('home')}
+              onContextMenu={handleOpenContextMenuForArticle}
+            />
+          ) : currentView === 'collections' ? (
+            <CollectionsView
+              collections={collections}
+              bookmarks={bookmarks}
+              articles={articles}
+              projects={projects}
+              accounts={accounts}
+              onEditBookmark={b => {
+                setEditingBookmark(b);
+                setIsBookmarkModalOpen(true);
+              }}
+              onDeleteBookmark={async id => {
+                await BookmarkRepository.delete(id);
+              }}
+              onRequestAccountPick={bm => setPickingAccountForBookmark(bm)}
+              onOpenBookmark={handleOpenBookmark}
+              onOpenArticle={handleOpenArticle}
+              onNewBookmark={colId => {
+                setEditingBookmark(null);
+                setPresetCollectionId(colId);
+                setPresetLinkType('bookmark');
+                setIsBookmarkModalOpen(true);
+              }}
+              onExportCollection={colId =>
+                openScopedExport({
+                  type: 'collection',
+                  collectionId: colId
+                })
+              }
+              onRefresh={() => {}}
+              onBookmarkContextMenu={handleOpenContextMenuForBookmark}
+            />
+          ) : currentView === 'settings' ? (
+            <SettingsView
+              settings={settings}
+              accounts={accounts}
+              stats={{
+                quickSites: quickSites.length,
+                hiddenQuickSites: quickSites.filter(s => s.isHidden).length,
+                bookmarks: bookmarks.length,
+                articles: articles.length,
+                projects: projects.length,
+                collections: collections.length
+              }}
+              onOpenAccountManager={() => setIsAccountModalOpen(true)}
+              onOpenRoutingLab={() => setIsRoutingLabOpen(true)}
+              onOpenImportExport={() => setIsImportExportOpen(true)}
+              onLoadStarterPack={handleLoadStarterPack}
+              onDeleteAll={() => setIsConfirmDeleteAllOpen(true)}
+            />
+          ) : (
+            <LaunchpadHome
+              quickSites={quickSites}
+              bookmarks={bookmarks}
+              projects={projects}
+              collections={collections}
+              accounts={accounts}
+              articles={articles}
+              quickAccessLimit={settings?.quickAccessLimit || 10}
+              onOpenQuickSite={handleOpenQuickSite}
+              onOpenBookmark={handleOpenBookmark}
+              onRequestAccountPick={bm => setPickingAccountForBookmark(bm)}
+              onOpenArticle={handleOpenArticle}
+              onSelectProject={proj => {
+                setActiveProjectId(proj.id);
+                setCurrentView('project');
+              }}
+              onNavigateView={handleNavigate}
+              onOpenQuickLinksCategory={cat => {
+                setQuickLinksCategoryFilter(cat);
+                setCurrentView('quick_links');
+              }}
+              onAddQuickSite={cat => openNewLinkModal('quick_site', cat)}
+              onNewProject={() => {
+                setEditingProject(null);
+                setIsProjectModalOpen(true);
+              }}
+              onDropBookmarkToQuickSite={bmId => {
+                const bm = bookmarks.find(b => b.id === bmId);
+                if (bm) setDropConvertBookmark(bm);
+              }}
+              onContextMenuQuickSite={handleOpenContextMenuForQuickSite}
+              onContextMenuBookmark={handleOpenContextMenuForBookmark}
+              onContextMenuArticle={handleOpenContextMenuForArticle}
               onConvertToQuickSite={async bm => {
                 const qs = await ConversionService.bookmarkToQuickSite(bm, { duplicate: false });
-                UndoManager.push(`Converted "${bm.title}" to Quick Site`, async () => {
+                UndoManager.push(`Converted "${bm.title}" to Quick Link`, async () => {
                   await ConversionService.quickSiteToBookmark(qs, bm.collectionId);
                 });
               }}
@@ -641,105 +836,30 @@ export function App() {
                 });
               }}
             />
-
-            {/* 1. Quick Sites Launcher (Large icon launchers ARC/macOS style) */}
-            {quickSites.length > 0 && (
-              <QuickSitesSection
-                quickSites={quickSites}
-                accounts={accounts}
-                onOpenSite={handleOpenQuickSite}
-                onAddQuickSite={() => {
-                  setEditingBookmark(null);
-                  setPresetUrlForBookmark('');
-                  setIsBookmarkModalOpen(true);
-                }}
-                onDropBookmark={bmId => {
-                  const bm = bookmarks.find(b => b.id === bmId);
-                  if (bm) setDropConvertBookmark(bm);
-                }}
-                onContextMenu={handleOpenContextMenuForQuickSite}
-              />
-            )}
-
-            {/* 2. Quick Launch Bar (Continue / Recent Strip) */}
-            <QuickLaunchBar
-              bookmarks={bookmarks}
-              accounts={accounts}
-              onOpenBookmark={handleOpenBookmark}
-              onRequestAccountPick={handleRequestAccountPick}
-            />
-
-            {/* 3. Project Workspaces Strip */}
-            {projects.length > 0 && (
-              <ActiveProjectsSection
-                projects={projects}
-                bookmarks={bookmarks}
-                accounts={accounts}
-                onSelectProject={proj => {
-                  setActiveProjectId(proj.id);
-                  setCurrentView('project');
-                }}
-                onNewProject={() => {
-                  setEditingProject(null);
-                  setIsProjectModalOpen(true);
-                }}
-              />
-            )}
-
-            {/* 4. Favorites, Recents, and Categorized Bookmarks */}
-            <FavoritesAndRecentSection
-              bookmarks={bookmarks}
-              projects={projects}
-              collections={collections}
-              accounts={accounts}
-              selectedBookmarkIds={selectedBookmarkIds}
-              onToggleSelectBookmark={handleToggleSelectBookmark}
-              onBookmarkContextMenu={handleOpenContextMenuForBookmark}
-              onEditBookmark={b => {
-                setEditingBookmark(b);
-                setIsBookmarkModalOpen(true);
-              }}
-              onDeleteBookmark={async id => {
-                const bm = bookmarks.find(b => b.id === id);
-                await BookmarkRepository.delete(id);
-                if (bm) {
-                  UndoManager.push(`Deleted "${bm.title}"`, async () => {
-                    await BookmarkRepository.create(bm);
-                  });
-                }
-              }}
-              onDeleteAllBookmarks={() => setIsConfirmDeleteAllOpen(true)}
-              onRequestAccountPick={handleRequestAccountPick}
-              onOpenBookmark={handleOpenBookmark}
-            />
-
-            {/* 5. Read Later Section */}
-            {articles.length > 0 && (
-              <ReadLaterSection
-                articles={articles}
-                onOpenArticle={handleOpenArticle}
-                onViewAllArticles={() => setCurrentView('articles')}
-                onContextMenu={handleOpenContextMenuForArticle}
-              />
-            )}
-          </div>
-        )}
-      </main>
+          )}
+        </main>
+      </div>
 
       {/* Floating Bulk Action Bar */}
-      {currentView === 'dashboard' && selectedBookmarkIds.size > 0 && (
+      {(currentView === 'bookmarks' || currentView === 'home') && selectedBookmarkIds.size > 0 && (
         <BulkActionBar
           selectedCount={selectedBookmarkIds.size}
           collections={collections}
           onMoveToCollection={handleBulkMove}
           onConvertToQuickLinks={handleBulkConvertToQuickLinks}
+          onConvertToArticles={handleBulkConvertToArticles}
+          onExportSelected={() =>
+            openScopedExport({
+              type: 'selected',
+              selectedBookmarkIds: Array.from(selectedBookmarkIds),
+              label: `${selectedBookmarkIds.size} Selected Bookmarks`
+            })
+          }
           onAddTag={handleBulkAddTag}
           onDeleteSelected={handleBulkDelete}
           onClearSelection={() => setSelectedBookmarkIds(new Set())}
         />
       )}
-
-      {/* Global Modals */}
 
       {/* Command Palette (Ctrl+K) */}
       <CommandPalette
@@ -758,11 +878,14 @@ export function App() {
           setActiveProjectId(proj.id);
           setCurrentView('project');
         }}
-        onNewBookmark={() => {
-          setEditingBookmark(null);
-          setPresetUrlForBookmark('');
-          setIsBookmarkModalOpen(true);
+        onSelectCollection={() => {
+          setCurrentView('collections');
         }}
+        onSelectCategory={cat => {
+          setQuickLinksCategoryFilter(cat);
+          setCurrentView('quick_links');
+        }}
+        onNewBookmark={() => openNewLinkModal('bookmark')}
         onNewProject={() => {
           setEditingProject(null);
           setIsProjectModalOpen(true);
@@ -774,13 +897,14 @@ export function App() {
         onDeleteAllBookmarks={() => setIsConfirmDeleteAllOpen(true)}
       />
 
-      {/* Bookmark Create/Edit Modal */}
+      {/* Bookmark / Quick Link / Article Create Modal */}
       <BookmarkFormModal
         isOpen={isBookmarkModalOpen}
         onClose={() => {
           setIsBookmarkModalOpen(false);
           setEditingBookmark(null);
           setPresetUrlForBookmark('');
+          setPresetQuickCategory(undefined);
           setPresetProjectId(undefined);
           setPresetStage(undefined);
           setPresetCollectionId(undefined);
@@ -788,9 +912,25 @@ export function App() {
         onSave={handleSaveBookmark}
         initialData={editingBookmark}
         initialUrl={presetUrlForBookmark}
+        initialType={presetLinkType}
+        initialCategory={presetQuickCategory}
+        initialProjectId={presetProjectId}
+        initialPurpose={presetStage ? normalizeProjectPurpose(presetStage) : undefined}
+        initialCollectionId={presetCollectionId}
         projects={projects}
+        projectResources={projectResources}
         collections={collections}
         accounts={accounts}
+      />
+
+      {/* Lightweight Quick Link Customize Popover */}
+      <QuickSiteEditPopover
+        site={editingQuickSite}
+        accounts={accounts}
+        onClose={() => setEditingQuickSite(null)}
+        onSave={async (id, updates) => {
+          await QuickSiteRepository.update(id, updates);
+        }}
       />
 
       {/* Project Create/Edit Modal */}
@@ -823,18 +963,51 @@ export function App() {
       {/* Browser Import / Export Modal */}
       <ImportExportModal
         isOpen={isImportExportOpen}
-        onClose={() => setIsImportExportOpen(false)}
+        onClose={() => {
+          setIsImportExportOpen(false);
+          setImportExportScope(undefined);
+          setImportExportInitialTab('import');
+        }}
         bookmarks={bookmarks}
         collections={collections}
+        quickSites={quickSites}
+        articles={articles}
+        projects={projects}
+        projectResources={projectResources}
+        accounts={accounts}
+        initialTab={importExportInitialTab}
+        initialExportScope={importExportScope}
         onRefresh={() => {}}
         onDeleteAllBookmarks={() => setIsConfirmDeleteAllOpen(true)}
       />
 
       {/* Floating Account Picker for "Ask Every Time" */}
       <AccountPickerModal
-        isOpen={!!pickingAccountForBookmark}
-        onClose={() => setPickingAccountForBookmark(null)}
-        bookmark={pickingAccountForBookmark}
+        isOpen={!!pickingAccountForBookmark || !!pickingAccountForQuickSite}
+        onClose={() => {
+          setPickingAccountForBookmark(null);
+          setPickingAccountForQuickSite(null);
+        }}
+        bookmark={
+          pickingAccountForBookmark ||
+          (pickingAccountForQuickSite
+            ? {
+                id: pickingAccountForQuickSite.id,
+                title: pickingAccountForQuickSite.title,
+                url: pickingAccountForQuickSite.url,
+                cleanUrl: pickingAccountForQuickSite.cleanUrl,
+                domain: pickingAccountForQuickSite.domain,
+                tags: [],
+                isFavorite: pickingAccountForQuickSite.isPinned,
+                isPinned: pickingAccountForQuickSite.isPinned,
+                isArchived: false,
+                openCount: pickingAccountForQuickSite.openCount,
+                createdAt: pickingAccountForQuickSite.createdAt,
+                updatedAt: pickingAccountForQuickSite.updatedAt,
+                sortOrder: pickingAccountForQuickSite.sortOrder
+              }
+            : null)
+        }
         accounts={accounts}
         onSelectAccount={handleAccountPicked}
       />
@@ -844,10 +1017,10 @@ export function App() {
         isOpen={isConfirmDeleteAllOpen}
         onClose={() => setIsConfirmDeleteAllOpen(false)}
         onConfirm={handleConfirmDeleteAll}
-        title="Delete All Bookmarks"
-        description="Are you sure you want to delete all bookmarks? This will permanently remove all links from your local database."
+        title="Delete All Local Data"
+        description="Are you sure you want to delete all Quick Links, Bookmarks, and Articles? This permanently clears your local database."
         confirmButtonText="Yes, Delete All"
-        count={bookmarks.length}
+        count={bookmarks.length + quickSites.length + articles.length}
       />
 
       {/* Global Clipboard Paste Listener */}
@@ -855,6 +1028,7 @@ export function App() {
         onAddFromPaste={url => {
           setEditingBookmark(null);
           setPresetUrlForBookmark(url);
+          setPresetLinkType('bookmark');
           setIsBookmarkModalOpen(true);
         }}
       />
@@ -871,6 +1045,7 @@ export function App() {
           onClose={() => setContextMenu(null)}
           onOpen={handleContextMenuOpen}
           onOpenWithAccount={handleContextMenuOpenWithAccount}
+          onSetDefaultAccount={handleSetDefaultAccount}
           onEdit={handleEditContextMenuItem}
           onDelete={handleDeleteContextMenuItem}
           onConvert={handleConvertItem}
@@ -897,11 +1072,22 @@ export function App() {
             });
           }}
           onMoveToProject={async (bookmark, projId) => {
-            const prevProjId = bookmark.projectId;
-            await BookmarkRepository.update(bookmark.id, { projectId: projId });
-            const projName = projects.find(p => p.id === projId)?.name || 'None';
-            UndoManager.push(`Moved "${bookmark.title}" to ${projName}`, async () => {
-              await BookmarkRepository.update(bookmark.id, { projectId: prevProjId });
+            if (!projId) {
+              const prevProjId = bookmark.projectId;
+              await BookmarkRepository.update(bookmark.id, { projectId: undefined, projectStage: undefined });
+              if (prevProjId) {
+                await ProjectResourceRepository.unlinkBookmark(prevProjId, bookmark.id);
+              }
+              return;
+            }
+            await ProjectResourceRepository.linkBookmark({
+              bookmarkId: bookmark.id,
+              projectId: projId,
+              purpose: bookmark.projectStage || 'other'
+            });
+            const projName = projects.find(p => p.id === projId)?.name || 'project';
+            UndoManager.push(`Linked "${bookmark.title}" to ${projName}`, async () => {
+              await ProjectResourceRepository.unlinkBookmark(projId, bookmark.id);
             });
           }}
           onToggleArchive={async bookmark => {
@@ -909,6 +1095,13 @@ export function App() {
           }}
           onToggleHide={async site => {
             await QuickSiteRepository.toggleHide(site.id);
+          }}
+          onMoveQuickSiteCategory={async (site, category) => {
+            const prevCat = site.category;
+            await QuickSiteRepository.update(site.id, { category });
+            UndoManager.push(`Moved "${site.title}" to ${category}`, async () => {
+              await QuickSiteRepository.update(site.id, { category: prevCat });
+            });
           }}
           onSetReadingStatus={async (article, status) => {
             await ArticleRepository.setStatus(article.id, status);

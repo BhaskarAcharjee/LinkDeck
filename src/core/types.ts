@@ -5,13 +5,32 @@ export type RoutingStrategy =
   | 'GOOGLE_ACCOUNT_CHOOSER'
   | 'CUSTOM_TRANSFORM';
 
-export type ProjectStage =
+export type ProjectPurpose =
   | 'development'
-  | 'distribution'
-  | 'monetization'
+  | 'backend'
   | 'analytics'
-  | 'web'
+  | 'monetization'
+  | 'publishing'
+  | 'design'
+  | 'website'
+  | 'documentation'
   | 'other';
+
+export type ProjectStage =
+  | ProjectPurpose
+  | 'distribution'
+  | 'web';
+
+export interface ProjectResourceLink {
+  id: string;
+  bookmarkId: string;
+  projectId: string;
+  purpose: ProjectPurpose;
+  customGroup?: string;
+  isPinned?: boolean;
+  sortOrder: number;
+  createdAt: number;
+}
 
 export interface AccountProfile {
   id: string;
@@ -60,6 +79,7 @@ export interface Project {
   color: string;
   icon?: string;
   defaultAccountProfileId?: string;
+  customGroups?: string[];
   tags: string[];
   sortOrder: number;
   createdAt: number;
@@ -89,16 +109,20 @@ export type QuickSiteCategory =
   | 'design'
   | 'media'
   | 'shopping'
+  | 'finance'
+  | 'productivity'
   | 'utilities';
 
 export interface QuickSite {
   id: string;
   serviceId?: string;
   title: string;
+  shortLabel?: string;
   url: string;
   cleanUrl: string;
   domain: string;
   icon?: string;
+  customIcon?: string;
   category: QuickSiteCategory;
   accountProfileId?: string; // ID of AccountProfile, or 'default', or 'ask'
   isPinned: boolean;
@@ -123,6 +147,7 @@ export interface Article {
   favicon?: string;
   thumbnail?: string;
   excerpt?: string;
+  collectionId?: string;
   tags: string[];
   readingStatus: ReadingStatus;
   isFavorite: boolean;
@@ -143,7 +168,7 @@ export interface ServiceDefinition {
   iconName: string;
   brandColor: string;
   authuserParamName?: string;
-  category: 'developer' | 'cloud' | 'analytics' | 'productivity' | 'design' | 'monetization' | 'ai' | 'social' | 'media' | 'shopping' | 'general';
+  category: 'developer' | 'cloud' | 'analytics' | 'productivity' | 'design' | 'monetization' | 'ai' | 'social' | 'media' | 'shopping' | 'finance' | 'general';
   docsUrl?: string;
   consoleUrlTemplate?: string;
   svgIcon?: string;
@@ -160,6 +185,7 @@ export interface AppSettings {
   searchIncludeNotes: boolean;
   keyboardShortcutsEnabled: boolean;
   starterPackLoaded: boolean;
+  quickAccessLimit?: number;
 }
 
 export interface ResolvedLaunchResult {

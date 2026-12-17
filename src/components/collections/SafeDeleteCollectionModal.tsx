@@ -58,10 +58,10 @@ export const SafeDeleteCollectionModal: React.FC<SafeDeleteCollectionModalProps>
             <div>
               <div className="text-xs font-semibold flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Delete collection only (Preserve bookmarks)</span>
+                <span>Delete folder only (Preserve contents)</span>
               </div>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Bookmarks will be moved to Unsorted / Unassigned so you don't lose any links.
+                Bookmarks and any subfolders will safely move to the parent folder (or Unsorted).
               </p>
             </div>
           </label>
