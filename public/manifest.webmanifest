@@ -1,11 +1,11 @@
 {
-  "name": "LinkDeck — Developer Command Center",
+  "name": "LinkDeck",
   "short_name": "LinkDeck",
-  "description": "Local-First Smart Bookmark & Developer Dashboard with Google Multi-Account Routing",
+  "description": "Quick links, bookmarks, articles and design references, organized on your own device.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#080A0F",
-  "theme_color": "#080A0F",
+  "background_color": "#121416",
+  "theme_color": "#121416",
   "icons": [
     {
       "src": "/logo.svg",

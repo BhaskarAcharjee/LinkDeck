@@ -1,14 +1,4 @@
-import type {
-  AccountProfile,
-  Article,
-  Bookmark,
-  Collection,
-  Project,
-  ProjectStage,
-  QuickSite,
-  QuickSiteCategory,
-  ReadingStatus
-} from '../../core/types';
+import type { ItemType, ProjectStage, QuickSiteCategory, ReadingStatus } from '../../core/types';
 import { detectService } from '../routing/serviceRegistry';
 
 export interface ParsedBookmarkItem {
@@ -18,7 +8,7 @@ export interface ParsedBookmarkItem {
   folderPath: string[];
   addDate?: number;
   icon?: string;
-  suggestedType: 'quick_site' | 'bookmark' | 'article';
+  suggestedType: ItemType;
   serviceId?: string;
   category?: QuickSiteCategory;
   collectionName?: string;
@@ -30,6 +20,45 @@ export interface ParsedBookmarkItem {
   linkDeckAccount?: string;
   isPinned?: boolean;
   shortLabel?: string;
+  isFavorite?: boolean;
+  tags?: string[];
+  notes?: string;
+  description?: string;
+  /** Every project the item belongs to, with its group in each. */
+  projects?: { name: string; purpose?: ProjectStage; group?: string }[];
+  designPlatform?: string;
+  designCreator?: string;
+  previewUrl?: string;
+}
+
+/** Older exports call Quick Links "quick_site". */
+function readType(value: string | null | undefined, fallback: ItemType): ItemType {
+  if (value === 'quick_site' || value === 'quick_link') return 'quick_link';
+  if (value === 'article' || value === 'bookmark') return value;
+  return fallback;
+}
+
+/** Attributes shared by both parsers. `get` returns a decoded attribute or undefined. */
+function readExtras(get: (name: string) => string | undefined): Partial<ParsedBookmarkItem> {
+  const extras: Partial<ParsedBookmarkItem> = {};
+  const tags = get('tags');
+  if (tags) extras.tags = tags.split(',').map(t => t.trim()).filter(Boolean);
+  if (get('data-linkdeck-favorite') === 'true') extras.isFavorite = true;
+  extras.notes = get('data-linkdeck-notes');
+  extras.description = get('data-linkdeck-description');
+  extras.designPlatform = get('data-linkdeck-design');
+  extras.designCreator = get('data-linkdeck-creator');
+  extras.previewUrl = get('data-linkdeck-preview');
+  const projects = get('data-linkdeck-projects');
+  if (projects) {
+    try {
+      const list = JSON.parse(projects);
+      if (Array.isArray(list)) extras.projects = list.filter(p => p && typeof p.name === 'string');
+    } catch {
+      // Not our format
+    }
+  }
+  return Object.fromEntries(Object.entries(extras).filter(([, v]) => v !== undefined));
 }
 
 export class NetscapeParser {
@@ -39,7 +68,7 @@ export class NetscapeParser {
   static classifyItem(url: string, rawTitle: string, folderPath: string[]): {
     title: string;
     domain: string;
-    suggestedType: 'quick_site' | 'bookmark' | 'article';
+    suggestedType: ItemType;
     serviceId?: string;
     category?: QuickSiteCategory;
   } {
@@ -71,7 +100,7 @@ export class NetscapeParser {
     }
 
     // 2. Classify Link Type
-    let suggestedType: 'quick_site' | 'bookmark' | 'article' = 'bookmark';
+    let suggestedType: ItemType = 'bookmark';
     let category: QuickSiteCategory | undefined;
 
     const isArticleDomain = [
@@ -132,7 +161,7 @@ export class NetscapeParser {
       !isDeepProjectOrAppLink &&
       (isLikelyHomepageOrServiceRoot || isBookmarksBar)
     ) {
-      suggestedType = 'quick_site';
+      suggestedType = 'quick_link';
       if (service.category === 'ai') category = 'ai';
       else if (
         service.category === 'developer' ||
@@ -148,7 +177,7 @@ export class NetscapeParser {
       else if (service.domains.some(d => d.includes('google'))) category = 'google';
       else category = 'utilities';
     } else if (isBookmarksBar && (pathname === '/' || pathname === '')) {
-      suggestedType = 'quick_site';
+      suggestedType = 'quick_link';
       category = 'utilities';
     }
 
@@ -191,7 +220,7 @@ export class NetscapeParser {
 
                   const classification = NetscapeParser.classifyItem(href, rawTitle, folderHierarchy);
 
-                  const linkdeckType = (a.getAttribute('data-linkdeck-type') as any) || classification.suggestedType;
+                  const linkdeckType = readType(a.getAttribute('data-linkdeck-type'), classification.suggestedType);
                   const explicitCategory = a.getAttribute('data-linkdeck-category') as QuickSiteCategory | null;
                   const collectionName = a.getAttribute('data-linkdeck-collection') || (folderHierarchy[folderHierarchy.length - 1] || undefined);
                   const projectName = a.getAttribute('data-linkdeck-project') || undefined;
@@ -224,7 +253,8 @@ export class NetscapeParser {
                     googleAuthUser,
                     linkDeckAccount,
                     isPinned,
-                    shortLabel
+                    shortLabel,
+                    ...readExtras(name => a.getAttribute(name) ?? undefined)
                   });
                 }
               }
@@ -251,11 +281,11 @@ export class NetscapeParser {
 
     function decodeHtmlEntities(text: string): string {
       return text
-        .replace(/&amp;/g, '&')
         .replace(/&lt;/g, '<')
         .replace(/&gt;/g, '>')
         .replace(/&quot;/g, '"')
-        .replace(/&#39;/g, "'");
+        .replace(/&#39;/g, "'")
+        .replace(/&amp;/g, '&');
     }
 
     // Robust Regex parser for Netscape HTML format
@@ -288,7 +318,7 @@ export class NetscapeParser {
           const classification = NetscapeParser.classifyItem(href, rawTitle, folderStack);
 
           const typeMatch = attrs.match(/data-linkdeck-type=["']([^"']+)["']/i);
-          const linkdeckType = (typeMatch ? typeMatch[1] : classification.suggestedType) as any;
+          const linkdeckType = readType(typeMatch?.[1], classification.suggestedType);
 
           const catMatch = attrs.match(/data-linkdeck-category=["']([^"']+)["']/i);
           const explicitCategory = catMatch ? (catMatch[1] as QuickSiteCategory) : undefined;
@@ -346,125 +376,16 @@ export class NetscapeParser {
             googleAuthUser,
             linkDeckAccount,
             isPinned,
-            shortLabel
+            shortLabel,
+            ...readExtras(name => {
+              const match = attrs.match(new RegExp(`(?:^|\\s)${name}="([^"]*)"`, 'i'));
+              return match ? decodeHtmlEntities(match[1]) : undefined;
+            })
           });
         }
       }
     }
 
     return results;
-  }
-
-  /**
-   * Generates Chrome-compatible Netscape Bookmark HTML file content.
-   * Preserves LinkDeck metadata via DATA-LINKDECK-* attributes when QuickSites/Articles/Projects are provided.
-   */
-  static exportToNetscapeHtml(
-    bookmarks: Bookmark[],
-    collections: Collection[],
-    options?: {
-      quickSites?: QuickSite[];
-      articles?: Article[];
-      projects?: Project[];
-      accounts?: AccountProfile[];
-    }
-  ): string {
-    const colMap = new Map(collections.map(c => [c.id, c.name]));
-    const projMap = new Map((options?.projects || []).map(p => [p.id, p.name]));
-    const accMap = new Map((options?.accounts || []).map(a => [a.id, a]));
-    const nowSec = Math.floor(Date.now() / 1000);
-
-    let html = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
-<!-- This is an automatically generated file.
-     It will be read and overwritten.
-     DO NOT EDIT! -->
-<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
-<TITLE>LinkDeck Bookmarks</TITLE>
-<H1>Bookmarks</H1>
-<DL><p>
-`;
-
-    // 1. Quick Links Folder (if provided)
-    if (options?.quickSites && options.quickSites.length > 0) {
-      html += `    <DT><H3 ADD_DATE="${nowSec}" LAST_MODIFIED="${nowSec}">Quick Links</H3>\n    <DL><p>\n`;
-      for (const qs of options.quickSites) {
-        const itemSec = Math.floor((qs.createdAt || Date.now()) / 1000);
-        const acc = qs.accountProfileId ? accMap.get(qs.accountProfileId) : undefined;
-        let attrs = `HREF="${this.escapeHtml(qs.url)}" ADD_DATE="${itemSec}"`;
-        if (qs.icon) attrs += ` ICON="${this.escapeHtml(qs.icon)}"`;
-        attrs += ` DATA-LINKDECK-TYPE="quick_site" DATA-LINKDECK-CATEGORY="${this.escapeHtml(qs.category)}"`;
-        if (qs.isPinned) attrs += ` DATA-LINKDECK-PINNED="true"`;
-        if (qs.shortLabel) attrs += ` DATA-LINKDECK-SHORT-LABEL="${this.escapeHtml(qs.shortLabel)}"`;
-        if (acc) attrs += ` DATA-LINKDECK-AUTHUSER="${acc.googleAuthUserIndex}" DATA-LINKDECK-ACCOUNT="${this.escapeHtml(acc.id)}"`;
-        html += `        <DT><A ${attrs}>${this.escapeHtml(qs.title)}</A>\n`;
-      }
-      html += `    </DL><p>\n`;
-    }
-
-    // 2. Articles Folder (if provided)
-    if (options?.articles && options.articles.length > 0) {
-      html += `    <DT><H3 ADD_DATE="${nowSec}" LAST_MODIFIED="${nowSec}">Articles &amp; Read Later</H3>\n    <DL><p>\n`;
-      for (const art of options.articles) {
-        const itemSec = Math.floor((art.savedAt || Date.now()) / 1000);
-        let attrs = `HREF="${this.escapeHtml(art.url)}" ADD_DATE="${itemSec}"`;
-        if (art.favicon) attrs += ` ICON="${this.escapeHtml(art.favicon)}"`;
-        attrs += ` DATA-LINKDECK-TYPE="article" DATA-LINKDECK-READ-STATE="${this.escapeHtml(art.readingStatus)}"`;
-        if (art.estimatedReadingTime) attrs += ` DATA-LINKDECK-READ-TIME="${art.estimatedReadingTime}"`;
-        html += `        <DT><A ${attrs}>${this.escapeHtml(art.title)}</A>\n`;
-      }
-      html += `    </DL><p>\n`;
-    }
-
-    // 3. Group Bookmarks by Project or Collection
-    const grouped = new Map<string, Bookmark[]>();
-    grouped.set('Bookmarks Bar', []);
-
-    for (const b of bookmarks) {
-      const projName = b.projectId ? projMap.get(b.projectId) : undefined;
-      const folderName = projName
-        ? `Project · ${projName}`
-        : b.collectionId
-        ? colMap.get(b.collectionId) || 'Uncategorized'
-        : 'Bookmarks Bar';
-      if (!grouped.has(folderName)) {
-        grouped.set(folderName, []);
-      }
-      grouped.get(folderName)!.push(b);
-    }
-
-    for (const [folderName, items] of grouped.entries()) {
-      if (items.length === 0) continue;
-      html += `    <DT><H3 ADD_DATE="${nowSec}" LAST_MODIFIED="${nowSec}">${this.escapeHtml(folderName)}</H3>\n    <DL><p>\n`;
-      for (const item of items) {
-        const itemSec = Math.floor((item.createdAt || Date.now()) / 1000);
-        const acc = item.accountProfileId ? accMap.get(item.accountProfileId) : undefined;
-        const projName = item.projectId ? projMap.get(item.projectId) : undefined;
-        const colName = item.collectionId ? colMap.get(item.collectionId) : undefined;
-
-        let attrs = `HREF="${this.escapeHtml(item.url)}" ADD_DATE="${itemSec}"`;
-        if (item.favicon) attrs += ` ICON="${this.escapeHtml(item.favicon)}"`;
-        if (options?.quickSites || options?.articles || projName || colName || acc) {
-          attrs += ` DATA-LINKDECK-TYPE="bookmark"`;
-          if (colName) attrs += ` DATA-LINKDECK-COLLECTION="${this.escapeHtml(colName)}"`;
-          if (projName) attrs += ` DATA-LINKDECK-PROJECT="${this.escapeHtml(projName)}"`;
-          if (item.projectStage) attrs += ` DATA-LINKDECK-STAGE="${this.escapeHtml(item.projectStage)}"`;
-          if (acc) attrs += ` DATA-LINKDECK-AUTHUSER="${acc.googleAuthUserIndex}" DATA-LINKDECK-ACCOUNT="${this.escapeHtml(acc.id)}"`;
-        }
-
-        html += `        <DT><A ${attrs}>${this.escapeHtml(item.title)}</A>\n`;
-      }
-      html += `    </DL><p>\n`;
-    }
-
-    html += `</DL><p>\n`;
-    return html;
-  }
-
-  private static escapeHtml(str: string): string {
-    return str
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
   }
 }
