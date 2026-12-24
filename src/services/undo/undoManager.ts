@@ -1,68 +1,59 @@
 import type { UndoAction } from '../../core/types';
 
-type UndoListener = (action: UndoAction | null) => void;
+type Listener = (action: UndoAction | null) => void;
 
+const MAX_HISTORY = 30;
+
+/** A stack of reversible operations. The toast shows the latest for a few seconds. */
 export class UndoManager {
-  private static currentAction: UndoAction | null = null;
-  private static timeoutHandle: number | null = null;
-  private static listeners: Set<UndoListener> = new Set();
+  private static history: UndoAction[] = [];
+  private static visible: UndoAction | null = null;
+  private static timer: ReturnType<typeof setTimeout> | undefined;
+  private static listeners = new Set<Listener>();
 
-  static subscribe(listener: UndoListener): () => void {
+  static subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
-    listener(this.currentAction);
+    listener(this.visible);
     return () => {
       this.listeners.delete(listener);
     };
   }
 
-  private static notify() {
-    this.listeners.forEach(l => l(this.currentAction));
-  }
-
   static push(description: string, executeUndo: () => Promise<void>, durationMs = 7000): void {
-    if (this.timeoutHandle !== null) {
-      window.clearTimeout(this.timeoutHandle);
-      this.timeoutHandle = null;
-    }
-
     const action: UndoAction = {
-      id: 'undo_' + Math.random().toString(36).substring(2, 9),
+      id: 'undo_' + Math.random().toString(36).slice(2, 9),
       description,
       executeUndo,
       timestamp: Date.now()
     };
-
-    this.currentAction = action;
-    this.notify();
-
-    this.timeoutHandle = window.setTimeout(() => {
-      if (this.currentAction?.id === action.id) {
-        this.currentAction = null;
-        this.timeoutHandle = null;
-        this.notify();
-      }
-    }, durationMs);
+    this.history = [...this.history.slice(1 - MAX_HISTORY), action];
+    this.show(action, durationMs);
   }
 
-  static async undo(): Promise<void> {
-    if (!this.currentAction) return;
-
-    const actionToUndo = this.currentAction;
-    this.dismiss();
-
-    try {
-      await actionToUndo.executeUndo();
-    } catch (err) {
-      console.error('Failed to execute undo:', err);
-    }
+  /** Reverses the most recent operation. Returns what was undone. */
+  static async undo(): Promise<string | undefined> {
+    const action = this.history.pop();
+    this.show(null);
+    if (!action) return undefined;
+    await action.executeUndo();
+    return action.description;
   }
 
+  /** Hides the toast. The operation can still be undone with the keyboard. */
   static dismiss(): void {
-    if (this.timeoutHandle !== null) {
-      window.clearTimeout(this.timeoutHandle);
-      this.timeoutHandle = null;
-    }
-    this.currentAction = null;
-    this.notify();
+    this.show(null);
+  }
+
+  /** Forgets everything, for when the whole library was replaced. */
+  static clear(): void {
+    this.history = [];
+    this.show(null);
+  }
+
+  private static show(action: UndoAction | null, durationMs = 0): void {
+    clearTimeout(this.timer);
+    this.visible = action;
+    this.listeners.forEach(l => l(action));
+    if (action) this.timer = setTimeout(() => this.show(null), durationMs);
   }
 }

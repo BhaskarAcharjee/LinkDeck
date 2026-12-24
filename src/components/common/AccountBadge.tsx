@@ -20,7 +20,7 @@ export const AccountBadge: React.FC<AccountBadgeProps> = ({
     return (
       <span
         title="Open with: Ask Every Time"
-        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium font-mono border border-amber-500/30 bg-amber-500/10 text-amber-300 ${className}`}
+        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium font-mono border border-amber-500/30 bg-amber-500/10 text-deck-warn ${className}`}
       >
         <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
         Ask
@@ -32,7 +32,7 @@ export const AccountBadge: React.FC<AccountBadgeProps> = ({
     return null;
   }
 
-  const badgeSize = size === 'sm' ? 'w-4 h-4 text-[10px]' : 'w-5 h-5 text-xs';
+  const badgeSize = size === 'sm' ? 'w-4 h-4 text-xs' : 'w-5 h-5 text-xs';
 
   return (
     <span
@@ -40,13 +40,13 @@ export const AccountBadge: React.FC<AccountBadgeProps> = ({
       className={`inline-flex items-center gap-1.5 ${className}`}
     >
       <span
-        className={`${badgeSize} rounded-full flex items-center justify-center font-bold text-white shadow-sm ring-1 ring-white/10`}
+        className={`${badgeSize} rounded-full flex items-center justify-center font-bold text-deck-text shadow-sm ring-1 ring-white/10`}
         style={{ backgroundColor: account.avatarColor }}
       >
         {account.avatarLetter || account.name.charAt(0).toUpperCase()}
       </span>
       {showName && (
-        <span className="text-xs text-slate-300 font-medium truncate max-w-[120px]">
+        <span className="text-xs text-deck-text-secondary font-medium truncate max-w-[120px]">
           {account.name}
         </span>
       )}

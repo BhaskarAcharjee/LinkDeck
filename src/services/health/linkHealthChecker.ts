@@ -1,11 +1,11 @@
-import type { Bookmark } from '../../core/types';
-import { BookmarkRepository } from '../../core/repositories/BookmarkRepository';
+import { db } from '../../core/db/database';
+import type { LibraryItem } from '../../core/types';
 
 export class LinkHealthChecker {
   /**
    * Checks link health without violating CORS or triggering alerts
    */
-  static async check(url: string): Promise<Bookmark['linkHealth']> {
+  static async check(url: string): Promise<LibraryItem['linkHealth']> {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 4000);
@@ -30,8 +30,8 @@ export class LinkHealthChecker {
   /**
    * Updates health status in the database
    */
-  static async updateHealth(bookmarkId: string, url: string): Promise<void> {
+  static async updateHealth(itemId: string, url: string): Promise<void> {
     const health = await this.check(url);
-    await BookmarkRepository.update(bookmarkId, { linkHealth: health });
+    await db.items.update(itemId, { linkHealth: health });
   }
 }

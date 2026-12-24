@@ -1,25 +1,32 @@
 import Dexie, { type Table } from 'dexie';
 import type {
-  Bookmark,
-  Project,
-  Collection,
   AccountProfile,
   AppSettings,
-  QuickSite,
-  Article,
-  ProjectResourceLink,
+  Collection,
+  ItemPreview,
+  LibraryItem,
+  LibrarySnapshot,
+  Project,
+  ProjectItem,
   ProjectPurpose
 } from '../types';
+import type {
+  LegacyArticle,
+  LegacyBookmark,
+  LegacyProjectResource,
+  LegacyQuickSite
+} from '../legacyTypes';
+import { migrateLegacy } from '../../services/migration/migrateLegacy';
 
 export class LinkDeckDatabase extends Dexie {
-  bookmarks!: Table<Bookmark, string>;
-  projects!: Table<Project, string>;
+  items!: Table<LibraryItem, string>;
   collections!: Table<Collection, string>;
+  projects!: Table<Project, string>;
+  projectItems!: Table<ProjectItem, string>;
+  previews!: Table<ItemPreview, string>;
+  snapshots!: Table<LibrarySnapshot, string>;
   accountProfiles!: Table<AccountProfile, string>;
   settings!: Table<AppSettings, string>;
-  quickSites!: Table<QuickSite, string>;
-  articles!: Table<Article, string>;
-  projectResources!: Table<ProjectResourceLink, string>;
 
   constructor() {
     super('LinkDeckDB');
@@ -78,7 +85,7 @@ export class LinkDeckDatabase extends Dexie {
         const prTable = tx.table('projectResources');
         const now = Date.now();
         let idx = 1;
-        for (const bm of existingBookmarks as Bookmark[]) {
+        for (const bm of existingBookmarks as LegacyBookmark[]) {
           if (bm.projectId) {
             let purpose: ProjectPurpose = 'other';
             if (bm.projectStage === 'distribution') purpose = 'publishing';
@@ -96,6 +103,45 @@ export class LinkDeckDatabase extends Dexie {
             });
           }
         }
+      });
+
+    // v4: one item table for Quick Links, Bookmarks and Articles, and
+    // associations that can point at any of them. The old tables are left
+    // exactly as they were, and a full copy also goes to `snapshots`.
+    this.version(4)
+      .stores({
+        items: 'id, type, urlKey, domain, collectionId, readingStatus, design.platform, lastOpenedAt, createdAt, sortOrder, *tags',
+        projectItems: 'id, projectId, itemId, &[projectId+itemId]',
+        previews: 'id',
+        snapshots: 'id, createdAt'
+      })
+      .upgrade(async tx => {
+        const read = <T>(name: string) => tx.table<T>(name).toArray();
+        const legacy = {
+          bookmarks: await read<LegacyBookmark>('bookmarks'),
+          quickSites: await read<LegacyQuickSite>('quickSites'),
+          articles: await read<LegacyArticle>('articles'),
+          collections: await read<Collection>('collections'),
+          projects: await read<Project>('projects'),
+          projectResources: await read<LegacyProjectResource>('projectResources'),
+          accountProfiles: await read<AccountProfile>('accountProfiles'),
+          settings: await tx.table<AppSettings>('settings').get('current')
+        };
+        const { library, report } = migrateLegacy(legacy);
+        const now = Date.now();
+        await tx.table<LibrarySnapshot>('snapshots').put({
+          id: `snap_pre_v4_${now}`,
+          reason: 'Before the upgrade to the new library model',
+          createdAt: now,
+          counts: {
+            items: library.items.length,
+            collections: library.collections.length,
+            projects: library.projects.length
+          },
+          json: JSON.stringify({ version: 3, scope: 'all', exportedAt: new Date(now).toISOString(), ...legacy, report })
+        });
+        await tx.table('items').bulkPut(library.items);
+        await tx.table('projectItems').bulkPut(library.projectItems);
       });
   }
 }
@@ -264,7 +310,7 @@ export async function seedInitialDataIfNeeded(forceStarterPack = false): Promise
   ];
 
   // 4. Starter Bookmarks (Loaded ONLY when user clicks "Developer Starter Pack")
-  const starterBookmarks: Bookmark[] = [
+  const starterBookmarks: LegacyBookmark[] = [
     // Top Quick Launch shortcuts
     {
       id: 'bm_play_console',
@@ -518,7 +564,7 @@ export async function seedInitialDataIfNeeded(forceStarterPack = false): Promise
     }
   ];
 
-  const starterQuickSites: QuickSite[] = [
+  const starterQuickSites: LegacyQuickSite[] = [
     {
       id: 'qs_chatgpt',
       serviceId: 'chatgpt',
@@ -643,32 +689,43 @@ export async function seedInitialDataIfNeeded(forceStarterPack = false): Promise
     }
   ];
 
-  await db.transaction('rw', [db.accountProfiles, db.collections, db.projects, db.bookmarks, db.quickSites, db.articles, db.settings], async () => {
-    if (forceStarterPack) {
-      await db.bookmarks.clear();
-      await db.projects.clear();
-      await db.collections.clear();
-      await db.accountProfiles.clear();
-      await db.quickSites.clear();
-      await db.articles.clear();
-    }
-
-    await db.accountProfiles.bulkPut(defaultAccounts);
-    await db.collections.bulkPut(defaultCollections);
-    await db.projects.bulkPut(starterProjects);
-    await db.bookmarks.bulkPut(starterBookmarks);
-    await db.quickSites.bulkPut(starterQuickSites);
-
-    await db.settings.put({
-      id: 'current',
-      theme: 'dark',
-      defaultGoogleAccountProfileId: 'acc_dev',
-      defaultOpenInNewTab: true,
-      showHealthBadges: true,
-      compactView: false,
-      searchIncludeNotes: true,
-      keyboardShortcutsEnabled: true,
-      starterPackLoaded: true
-    });
+  const { library } = migrateLegacy({
+    bookmarks: starterBookmarks,
+    quickSites: starterQuickSites,
+    projects: starterProjects,
+    collections: defaultCollections
   });
+
+  // Adds the samples beside whatever is already here. It never clears anything.
+  await db.transaction(
+    'rw',
+    [db.accountProfiles, db.collections, db.projects, db.items, db.projectItems, db.settings],
+    async () => {
+      const addMissing = async <T extends { id: string }>(table: Table<T, string>, rows: T[]) => {
+        const existing = await table.bulkGet(rows.map(r => r.id));
+        await table.bulkPut(rows.filter((_, i) => !existing[i]));
+      };
+      if ((await db.accountProfiles.count()) === 0) await db.accountProfiles.bulkPut(defaultAccounts);
+      await addMissing(db.collections, library.collections);
+      await addMissing(db.projects, library.projects);
+      const taken = new Set(await db.items.where('urlKey').anyOf(library.items.map(i => i.urlKey)).keys());
+      const fresh = library.items.filter(i => !taken.has(i.urlKey));
+      await addMissing(db.items, fresh);
+      const freshIds = new Set(fresh.map(i => i.id));
+      await addMissing(db.projectItems, library.projectItems.filter(l => freshIds.has(l.itemId)));
+      const settings = await db.settings.get('current');
+      await db.settings.put({
+        id: 'current',
+        theme: 'dark',
+        defaultGoogleAccountProfileId: 'acc_dev',
+        defaultOpenInNewTab: true,
+        showHealthBadges: true,
+        compactView: false,
+        searchIncludeNotes: true,
+        keyboardShortcutsEnabled: true,
+        ...settings,
+        starterPackLoaded: true
+      });
+    }
+  );
 }

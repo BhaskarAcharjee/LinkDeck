@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { createContext, useContext, useState } from 'react';
 import { detectService } from '../../services/routing/serviceRegistry';
 
 interface BrandIconProps {
@@ -9,8 +9,9 @@ interface BrandIconProps {
   title?: string;
   className?: string;
   size?: 'sm' | 'md' | 'lg' | 'xl';
-  showGlow?: boolean;
 }
+
+export const IconSourceContext = createContext<'site' | 'google' | 'off'>('site');
 
 const FALLBACK_COLORS = [
   '#06B6D4',
@@ -39,9 +40,10 @@ export const BrandIcon: React.FC<BrandIconProps> = ({
   title,
   className = '',
   size = 'md',
-  showGlow = false
 }) => {
+  const iconSource = useContext(IconSourceContext);
   const [imgError, setImgError] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   const sizeMap = {
     sm: 'w-5 h-5',
@@ -588,27 +590,29 @@ export const BrandIcon: React.FC<BrandIconProps> = ({
   if (svgElement) {
     return (
       <div className={`relative flex items-center justify-center shrink-0 ${className}`}>
-        {showGlow && (
-          <div className="absolute inset-0 bg-deck-accent/20 blur-md rounded-full -z-10" />
-        )}
         {svgElement}
       </div>
     );
   }
 
-  // Fallback 1: Provided data URL or cached Google Favicon API
-  const imageSrc = customIcon?.startsWith('data:') || customIcon?.startsWith('http')
+  // Unknown site: the site's own icon by default, so no third party learns what is saved.
+  const own = customIcon?.startsWith('data:') || (customIcon?.startsWith('http') && !customIcon.includes('google.com/s2/'));
+  const imageSrc = own
     ? customIcon
-    : domain
-    ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`
-    : '';
+    : !domain || iconSource === 'off'
+      ? ''
+      : iconSource === 'google'
+        ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`
+        : `https://${domain}/favicon.ico`;
 
   if (imageSrc && !imgError) {
     return (
       <img
         src={imageSrc}
         alt={title || domain || ''}
-        className={`${currentSize} rounded-lg object-contain shrink-0 ${className}`}
+        className={`${currentSize} rounded object-contain shrink-0 ${loaded ? '' : 'bg-deck-elevated'} ${className}`}
+        referrerPolicy="no-referrer"
+        onLoad={() => setLoaded(true)}
         onError={() => setImgError(true)}
         loading="lazy"
       />
@@ -622,7 +626,7 @@ export const BrandIcon: React.FC<BrandIconProps> = ({
 
   return (
     <div
-      className={`flex items-center justify-center shrink-0 rounded-xl font-bold text-white shadow-sm ${currentSize} ${textSizeMap[size]} ${className}`}
+      className={`flex items-center justify-center shrink-0 rounded-md font-semibold text-white ${currentSize} ${textSizeMap[size]} ${className}`}
       style={{ backgroundColor: bg }}
     >
       {letter}

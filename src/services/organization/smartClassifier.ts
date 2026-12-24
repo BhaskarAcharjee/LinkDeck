@@ -1,252 +1,204 @@
 import type {
   Collection,
-  LinkType,
+  DesignPlatform,
+  ItemType,
+  LibraryItem,
   Project,
-  ProjectPurpose,
-  QuickSiteCategory
+  ProjectItem,
+  ProjectPurpose
 } from '../../core/types';
+import { detectDesign, titleFromDesignUrl } from '../design/platforms';
+import { NetscapeParser } from '../import-export/netscapeParser';
 import { detectService } from '../routing/serviceRegistry';
 import { UrlNormalizer } from '../routing/urlNormalizer';
-import { NetscapeParser } from '../import-export/netscapeParser';
+import type { LearnedRules } from './learnedRules';
 
-export interface SmartSuggestion {
+export interface Suggestion {
+  type: ItemType;
   title: string;
-  domain: string;
-  faviconUrl: string;
-  serviceId?: string;
-  serviceName?: string;
-  suggestedType: LinkType | 'project_resource';
-  suggestedCategory: QuickSiteCategory;
-  suggestedCollectionId?: string;
-  suggestedCollectionReason?: string;
-  suggestedProjectId?: string;
-  suggestedProjectPurpose?: ProjectPurpose;
-  suggestedProjectReason?: string;
-  confidence: 'high' | 'medium' | 'unsorted';
-}
-
-interface LearnedRule {
-  domain: string;
-  type: LinkType | 'project_resource';
-  category?: QuickSiteCategory;
+  design?: { platform: DesignPlatform };
   collectionId?: string;
-  projectId?: string;
-  purpose?: ProjectPurpose;
-  updatedAt: number;
+  collectionReason?: string;
+  projects: { projectId: string; purpose: ProjectPurpose; reason: string }[];
+  tags: string[];
+  /** Low means nothing pointed anywhere: the item goes to Unsorted. */
+  confidence: 'high' | 'medium' | 'low';
 }
 
-const LEARNED_RULES_KEY = 'linkdeck_learned_rules_v1';
-
-export class SmartClassifier {
-  static getLearnedRules(): Record<string, LearnedRule> {
-    try {
-      if (typeof localStorage === 'undefined') return {};
-      const raw = localStorage.getItem(LEARNED_RULES_KEY);
-      return raw ? JSON.parse(raw) : {};
-    } catch {
-      return {};
-    }
-  }
-
-  /**
-   * Remembers manual corrections by domain so future adds suggest the user's preferred destination.
-   */
-  static recordCorrection(url: string, choice: {
-    type: LinkType | 'project_resource';
-    category?: QuickSiteCategory;
-    collectionId?: string;
-    projectId?: string;
-    purpose?: ProjectPurpose;
-  }): void {
-    const domain = UrlNormalizer.getDomain(url).toLowerCase();
-    if (!domain) return;
-    try {
-      if (typeof localStorage === 'undefined') return;
-      const rules = this.getLearnedRules();
-      rules[domain] = {
-        domain,
-        ...choice,
-        updatedAt: Date.now()
-      };
-      localStorage.setItem(LEARNED_RULES_KEY, JSON.stringify(rules));
-    } catch {
-      // Ignore storage errors
-    }
-  }
-
-  static inferProjectPurpose(url: string, title = ''): ProjectPurpose {
-    const lower = `${url} ${title}`.toLowerCase();
-    if (lower.includes('crashlytics') || lower.includes('analytics.google') || lower.includes('clarity.microsoft') || lower.includes('search-console')) {
-      return 'analytics';
-    }
-    if (lower.includes('admob') || lower.includes('revenuecat') || lower.includes('razorpay') || lower.includes('payment')) {
-      return 'monetization';
-    }
-    if (lower.includes('play.google.com/console') || lower.includes('seller.samsungapps') || lower.includes('formatter')) {
-      return 'publishing';
-    }
-    if (lower.includes('firebase') || lower.includes('supabase') || lower.includes('cloud.mongodb') || lower.includes('console.cloud.google') || lower.includes('render.com') || lower.includes('railway.app') || lower.includes('vercel.com') || lower.includes('sanity.io')) {
-      return 'backend';
-    }
-    if (lower.includes('figma.com') || lower.includes('canva.com')) {
-      return 'design';
-    }
-    if (lower.includes('github.com') || lower.includes('gitlab.com')) {
-      return 'development';
-    }
-    if (lower.includes('docs') || lower.includes('privacy') || lower.includes('guide') || lower.includes('support.google')) {
-      return 'documentation';
-    }
-    if (lower.includes('blogspot') || lower.includes('.xyz') || lower.includes('corvas.in')) {
-      return 'website';
-    }
-    return 'other';
-  }
-
-  /**
-   * Analyzes a URL + existing Projects/Collections + learned preferences to produce
-   * a compact, accurate suggestion with zero mandatory manual fields.
-   */
-  static suggest(
-    rawUrl: string,
-    projects: Project[],
-    collections: Collection[],
-    rawTitle = ''
-  ): SmartSuggestion {
-    const domain = UrlNormalizer.getDomain(rawUrl);
-    const faviconUrl = UrlNormalizer.getFaviconUrl(rawUrl, 64);
-    const service = detectService(rawUrl);
-    const parsed = NetscapeParser.classifyItem(rawUrl, rawTitle, []);
-    const lowerUrl = rawUrl.toLowerCase();
-    const lowerCombined = `${rawUrl} ${rawTitle}`.toLowerCase();
-
-    // 1. Check learned user rule first
-    const learned = domain ? this.getLearnedRules()[domain.toLowerCase()] : undefined;
-
-    // 2. Match against existing projects using slug, name, and hyphenated/compact variants
-    let matchedProject: Project | undefined;
-    let projectReason: string | undefined;
-
-    for (const proj of projects) {
-      const nameToken = proj.name.toLowerCase();
-      const compactToken = nameToken.replace(/[^a-z0-9]/g, '');
-      const slugToken = proj.slug.toLowerCase();
-
-      if (
-        lowerCombined.includes(slugToken) ||
-        lowerCombined.includes(nameToken) ||
-        (compactToken.length >= 4 && lowerCombined.includes(compactToken))
-      ) {
-        matchedProject = proj;
-        projectReason = `Matched project "${proj.name}" in URL`;
-        break;
-      }
-    }
-
-    // 3. Determine suggested type & purpose
-    let suggestedType: LinkType | 'project_resource' = parsed.suggestedType;
-    let suggestedPurpose: ProjectPurpose | undefined = undefined;
-
-    if (matchedProject) {
-      suggestedType = 'project_resource';
-      suggestedPurpose = this.inferProjectPurpose(rawUrl, rawTitle);
-    } else if (
-      lowerUrl.includes('console.firebase.google.com/u/') && lowerUrl.includes('/project/')
-    ) {
-      suggestedPurpose = 'backend';
-      if (lowerUrl.includes('crashlytics')) suggestedPurpose = 'analytics';
-    }
-
-    // 4. Match existing collection by domain / service / keyword heuristics (or leave undefined -> Unsorted)
-    let matchedCollection: Collection | undefined;
-    let collectionReason: string | undefined;
-
-    const findColByKeywords = (keywords: string[]) =>
-      collections.find(c => keywords.some(k => c.name.toLowerCase().includes(k) || c.slug.toLowerCase().includes(k)));
-
-    if (suggestedType === 'article') {
-      matchedCollection = findColByKeywords(['learning', 'tutorial', 'article', 'paper', 'research']);
-      if (matchedCollection) collectionReason = 'Matched reading / learning folder';
-    } else if (service) {
-      if (service.category === 'ai') {
-        matchedCollection = findColByKeywords(['ai', 'machine learning', 'assistant']);
-      } else if (service.category === 'design') {
-        matchedCollection = findColByKeywords(['design', 'asset', 'ui', 'icon']);
-      } else if (service.category === 'developer') {
-        matchedCollection = findColByKeywords(['android', 'development', 'code', 'dev']);
-      } else if (service.category === 'cloud' || service.category === 'monetization' || service.category === 'analytics') {
-        matchedCollection = findColByKeywords(['cloud', 'console', 'backend', 'monetization', 'analytics']);
-      } else if (service.category === 'finance') {
-        matchedCollection = findColByKeywords(['finance', 'crypto']);
-      } else if (service.category === 'shopping') {
-        matchedCollection = findColByKeywords(['shopping']);
-      }
-      if (matchedCollection) {
-        collectionReason = `Matched ${service.name} category`;
-      }
-    } else if (
-      lowerUrl.includes('compose') ||
-      lowerUrl.includes('android') ||
-      lowerUrl.includes('kotlin') ||
-      lowerUrl.includes('stackoverflow') ||
-      lowerUrl.includes('mvnrepository')
-    ) {
-      matchedCollection = findColByKeywords(['android', 'development']);
-      if (matchedCollection) collectionReason = 'Matched Android / Development topic';
-    } else if (
-      lowerUrl.includes('icon') ||
-      lowerUrl.includes('svg') ||
-      lowerUrl.includes('color') ||
-      lowerUrl.includes('font') ||
-      lowerUrl.includes('css') ||
-      lowerUrl.includes('figma') ||
-      lowerUrl.includes('design')
-    ) {
-      matchedCollection = findColByKeywords(['design', 'icon', 'ui', 'asset']);
-      if (matchedCollection) collectionReason = 'Matched Design & Assets topic';
-    }
-
-    // Apply learned overrides when still valid
-    const finalCollectionId =
-      learned?.collectionId && collections.some(c => c.id === learned.collectionId)
-        ? learned.collectionId
-        : matchedCollection?.id;
-    const finalProjectId =
-      learned?.projectId && projects.some(p => p.id === learned.projectId)
-        ? learned.projectId
-        : matchedProject?.id;
-
-    if (learned && finalCollectionId === learned.collectionId && finalCollectionId) {
-      collectionReason = 'Remembered from your previous choice';
-    }
-    if (learned && finalProjectId === learned.projectId && finalProjectId) {
-      projectReason = 'Remembered from your previous choice';
-    }
-
-    const finalType = learned?.type || suggestedType;
-    const finalCategory = learned?.category || parsed.category || 'utilities';
-
-    const confidence: SmartSuggestion['confidence'] =
-      finalProjectId || service || finalType === 'article' || finalCollectionId
-        ? service || finalProjectId
-          ? 'high'
-          : 'medium'
-        : 'unsorted';
-
-    return {
-      title: parsed.title,
-      domain,
-      faviconUrl,
-      serviceId: service?.id,
-      serviceName: service?.name,
-      suggestedType: finalType,
-      suggestedCategory: finalCategory,
-      suggestedCollectionId: finalCollectionId,
-      suggestedCollectionReason: collectionReason,
-      suggestedProjectId: finalProjectId,
-      suggestedProjectPurpose: finalProjectId ? learned?.purpose || suggestedPurpose || this.inferProjectPurpose(rawUrl, rawTitle) : undefined,
-      suggestedProjectReason: projectReason,
-      confidence
-    };
-  }
+export interface SuggestionContext {
+  projects: Project[];
+  collections: Collection[];
+  items?: LibraryItem[];
+  projectItems?: ProjectItem[];
+  learnedRules?: LearnedRules;
 }
+
+/** Words that appear in most addresses and titles and so say nothing about the topic. */
+const STOP_WORDS = new Set(
+  ('the and for with from app apps mobile web site website design designs ui ux uiux kit best free online page home http https www com ' +
+    'shots gallery file files your you how what why new case study project projects dashboard index html source search').split(' ')
+);
+
+function words(text: string): string[] {
+  let decoded = text;
+  try {
+    decoded = decodeURIComponent(text);
+  } catch {
+    // Not encoded
+  }
+  return [...new Set(decoded.toLowerCase().match(/[a-z][a-z0-9]{2,}/g) || [])].filter(w => !STOP_WORDS.has(w));
+}
+
+export function inferPurpose(url: string, title = ''): ProjectPurpose {
+  const text = `${url} ${title}`.toLowerCase();
+  const has = (...needles: string[]) => needles.some(n => text.includes(n));
+  if (has('crashlytics', 'analytics.google', 'clarity.microsoft', 'search-console')) return 'analytics';
+  if (has('admob', 'revenuecat', 'razorpay', 'payment')) return 'monetization';
+  if (has('play.google.com/console', 'seller.samsungapps', 'appstoreconnect')) return 'publishing';
+  if (has('firebase', 'supabase', 'cloud.mongodb', 'console.cloud.google', 'render.com', 'railway.app', 'vercel.com', 'sanity.io')) {
+    return 'backend';
+  }
+  if (detectDesign(url) || has('canva.com')) return 'design';
+  if (has('github.com', 'gitlab.com')) return 'development';
+  if (has('docs', 'privacy', 'guide', 'support.google')) return 'documentation';
+  return 'other';
+}
+
+/** Matches a project name as a whole word, so "Bus" does not match "business". */
+function mentions(text: string, project: Project): boolean {
+  const compact = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const names = new Set([project.name.toLowerCase(), project.slug.toLowerCase(), compact(project.name)]);
+  return [...names].some(
+    n => compact(n).length >= 3 && new RegExp(`(^|[^a-z0-9])${escape(n)}([^a-z0-9]|$)`).test(text)
+  );
+}
+
+function collectionFor(keywords: string[], collections: Collection[]): Collection | undefined {
+  for (const k of keywords) {
+    const match = collections.find(c => new RegExp(`\\b${k}`, 'i').test(c.name));
+    if (match) return match;
+  }
+  return undefined;
+}
+
+const SERVICE_FOLDERS: Record<string, string[]> = {
+  ai: ['ai\\b', 'machine learning', 'assistant'],
+  design: ['design', 'assets?\\b'],
+  developer: ['development', 'code\\b', 'dev\\b'],
+  cloud: ['cloud', 'console', 'backend'],
+  analytics: ['analytics', 'growth', 'cloud'],
+  monetization: ['monetization', 'ads\\b', 'cloud'],
+  finance: ['finance', 'crypto'],
+  shopping: ['shopping'],
+  social: ['social'],
+  media: ['media', 'entertainment', 'google'],
+  productivity: ['google', 'productivity']
+};
+
+/**
+ * Proposes where a new link belongs, from its address, its title, and how
+ * similar items are already organized. Every part is only a suggestion.
+ */
+export function suggest(url: string, title: string, context: SuggestionContext): Suggestion {
+  const { projects, collections, items = [], projectItems = [] } = context;
+  const parsed = NetscapeParser.classifyItem(url, title, []);
+  const design = detectDesign(url);
+  const domain = UrlNormalizer.getDomain(url).toLowerCase();
+  const service = detectService(url);
+  const learned = context.learnedRules?.[domain];
+  const text = `${url} ${title}`.toLowerCase();
+  const isReference = !!design?.isReference;
+
+  const type: ItemType = isReference ? 'bookmark' : (learned?.type ?? parsed.suggestedType);
+
+  // Items in the library about the same thing: shared topic words, weighted by rarity.
+  const topic = new Set(words(text));
+  topic.delete(domain.split('.')[0]);
+  const vocabulary = new Map<string, number>();
+  const itemWords = items.map(i => {
+    const set = new Set(words(`${i.title} ${i.tags.join(' ')}`));
+    set.forEach(w => vocabulary.set(w, (vocabulary.get(w) || 0) + 1));
+    return set;
+  });
+  const similar = items
+    .map((item, i) => {
+      const shared = [...itemWords[i]].filter(w => topic.has(w));
+      const score = shared.reduce((n, w) => n + 1 / Math.log2(2 + vocabulary.get(w)!), 0);
+      return { item, shared, score: shared.length >= 2 ? score : 0 };
+    })
+    .filter(s => s.score > 0 && (!isReference || s.item.design))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 6);
+
+  // Projects: named outright first, then projects that hold similar items.
+  const suggested = new Map<string, Suggestion['projects'][number]>();
+  const purpose = isReference ? 'design' : inferPurpose(url, title);
+  for (const p of projects) {
+    if (mentions(text, p)) suggested.set(p.id, { projectId: p.id, purpose, reason: 'Named in the link' });
+  }
+  const named = suggested.size > 0;
+  if (!named) {
+    for (const s of similar) {
+      for (const l of projectItems) {
+        if (l.itemId !== s.item.id || suggested.has(l.projectId) || suggested.size >= 3) continue;
+        suggested.set(l.projectId, { projectId: l.projectId, purpose, reason: `Similar to "${s.item.title}"` });
+      }
+    }
+  }
+
+  // Collection: the user's own habit, then the topic, then where similar items live.
+  let collectionId: string | undefined;
+  let collectionReason: string | undefined;
+  const choose = (id: string | undefined, reason: string) => {
+    if (collectionId || !id || !collections.some(c => c.id === id)) return;
+    collectionId = id;
+    collectionReason = reason;
+  };
+  const mostCommon = (ids: (string | undefined)[]) => {
+    const counts = new Map<string, number>();
+    for (const id of ids) if (id) counts.set(id, (counts.get(id) || 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  };
+  choose(learned?.collectionId, `Where you last saved ${domain}`);
+  if (isReference) {
+    choose(mostCommon(items.filter(i => i.design).map(i => i.collectionId)), 'Where your design references live');
+    choose(collectionFor(['inspiration', 'design ref', 'design', 'ui\\b'], collections)?.id, 'Design reference');
+  }
+  if (type !== 'quick_link' || !service) {
+    const sameSite = items.filter(i => i.domain.toLowerCase() === domain && !/google\.com$/.test(domain));
+    choose(mostCommon(sameSite.map(i => i.collectionId)), `Where your other ${domain} links are`);
+  }
+  if (!isReference && similar[0]?.score > 0.8) choose(similar[0].item.collectionId, `Similar to "${similar[0].item.title}"`);
+  if (service) {
+    const folders = SERVICE_FOLDERS[service.category] ?? (domain.endsWith('google.com') ? ['google'] : []);
+    choose(collectionFor(folders, collections)?.id, `Matches ${service.name}`);
+  }
+  if (/compose|android|kotlin|mvnrepository/.test(text)) {
+    choose(collectionFor(['android', 'app dev', 'mobile', 'development'], collections)?.id, 'Android topic');
+  }
+  if (/stackoverflow|developer\.|\/docs?\//.test(text)) {
+    choose(collectionFor(['development', 'code\\b', 'dev\\b'], collections)?.id, 'Development topic');
+  }
+  if (/\b(icons?|svg|colou?rs?|fonts?|css|figma|mockups?)\b/.test(text)) {
+    choose(collectionFor(['design', 'icons?\\b', 'assets?\\b'], collections)?.id, 'Design topic');
+  }
+  if (type === 'article') choose(collectionFor(['learning', 'reading', 'tutorial', 'research'], collections)?.id, 'Reading');
+
+  // Tags already in use that the link itself mentions.
+  const known = new Set(items.flatMap(i => i.tags));
+  const slug = ` ${text.replace(/[^a-z0-9]+/g, ' ')} `;
+  const tags = [...known].filter(t => t.length > 2 && slug.includes(` ${t.toLowerCase().replace(/[-_]+/g, ' ')} `)).slice(0, 5);
+
+  return {
+    type,
+    title: title.trim() ? parsed.title : (titleFromDesignUrl(url) ?? parsed.title),
+    design: isReference ? { platform: design!.platform } : undefined,
+    collectionId,
+    collectionReason,
+    projects: [...suggested.values()],
+    tags,
+    confidence: named || isReference || (service && collectionId) ? 'high' : collectionId || type === 'article' ? 'medium' : 'low'
+  };
+}
+

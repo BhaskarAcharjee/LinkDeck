@@ -27,6 +27,28 @@ const TRACKING_PARAMS = new Set([
   'pageid'
 ]);
 
+function designKey(host: string, pathname: string, params: URLSearchParams): string | undefined {
+  if (host === 'dribbble.com') {
+    const shot = pathname.match(/^\/shots\/(\d+)/);
+    if (shot) return `dribbble.com/shots/${shot[1]}`;
+  }
+  if (host === 'behance.net') {
+    const project = pathname.match(/^\/gallery\/(\d+)/);
+    if (project) return `behance.net/gallery/${project[1]}`;
+  }
+  if (host === 'figma.com') {
+    const community = pathname.match(/^\/community\/(file|plugin|widget)\/(\d+)/);
+    if (community) return `figma.com/community/${community[1]}/${community[2]}`;
+    const file = pathname.match(/^\/(?:file|design)\/([A-Za-z0-9]+)(?:\/branch\/([A-Za-z0-9]+))?/);
+    if (file) {
+      // A link to one frame is a different destination from the whole file.
+      const node = params.get('node-id')?.replace(':', '-');
+      return `figma.com/design/${file[2] || file[1]}${node ? `?node-id=${node}` : ''}`;
+    }
+  }
+  return undefined;
+}
+
 export class UrlNormalizer {
   /**
    * Normalizes a URL by cleaning tracking parameters while preserving functional/application state
@@ -105,6 +127,11 @@ export class UrlNormalizer {
         }
       } else if (host === 'medium.com' || host.endsWith('.medium.com')) {
         pathname = pathname.replace(/%40/gi, '@');
+      } else {
+        // Dribbble, Behance and Figma address a design by id. The title slug and
+        // the search/share params around it vary between copies of the same link.
+        const design = designKey(host, pathname, url.searchParams);
+        if (design) return design;
       }
 
       // Clean volatile tracking params & sort remaining params deterministically

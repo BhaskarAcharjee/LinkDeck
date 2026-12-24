@@ -1,92 +1,178 @@
+@import '@fontsource-variable/instrument-sans/wght.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
-  :root {
-    --deck-bg: 248 250 252;
-    --deck-card: 255 255 255;
-    --deck-elevated: 241 245 249;
-    --deck-hover: 226 232 240;
-    --deck-border: 226 232 240;
-    --deck-border-light: 203 213 225;
-    --deck-text: 15 23 42;
-    --deck-text-secondary: 71 85 105;
-    --deck-text-muted: 100 116 139;
-    --deck-accent: 8 145 178;
+  html {
+    /* Keeps focused items clear of the sticky header and the mobile tab bar. */
+    scroll-padding: 4.5rem 0 5rem;
+  }
 
-    --bg-primary: #f8fafc;
-    --bg-secondary: #ffffff;
-    --bg-tertiary: #f1f5f9;
-    --border-color: #e2e8f0;
-    --text-primary: #0f172a;
-    --text-secondary: #475569;
-    --text-muted: #64748b;
-    --accent-cyan: #0891b2;
-    --accent-violet: #7c3aed;
+  :root {
+    color-scheme: light;
+    --deck-bg: 249 250 250;
+    --deck-card: 255 255 255;
+    --deck-elevated: 240 242 243;
+    --deck-hover: 230 233 235;
+    --deck-border: 221 225 228;
+    --deck-border-light: 193 199 204;
+    --deck-text: 24 28 32;
+    --deck-text-secondary: 74 82 90;
+    --deck-text-muted: 98 106 115;
+    --deck-accent: 11 117 112;
+    --deck-on-accent: 255 255 255;
+    --deck-warn: 146 84 8;
+    --deck-danger: 184 45 48;
   }
 
   .dark {
-    --deck-bg: 9 11 16;
-    --deck-card: 17 20 29;
-    --deck-elevated: 23 28 40;
-    --deck-hover: 29 35 51;
-    --deck-border: 35 43 62;
-    --deck-border-light: 50 61 84;
-    --deck-text: 241 245 249;
-    --deck-text-secondary: 148 163 184;
-    --deck-text-muted: 100 116 139;
-    --deck-accent: 6 182 212;
-
-    --bg-primary: #090b10;
-    --bg-secondary: #11141d;
-    --bg-tertiary: #171c28;
-    --border-color: #232b3e;
-    --text-primary: #f1f5f9;
-    --text-secondary: #94a3b8;
-    --text-muted: #64748b;
-    --accent-cyan: #06b6d4;
-    --accent-violet: #8b5cf6;
+    color-scheme: dark;
+    --deck-bg: 18 20 22;
+    --deck-card: 25 28 30;
+    --deck-elevated: 33 36 39;
+    --deck-hover: 43 47 51;
+    --deck-border: 47 52 56;
+    --deck-border-light: 74 81 87;
+    --deck-text: 236 239 241;
+    --deck-text-secondary: 179 187 194;
+    --deck-text-muted: 145 154 162;
+    --deck-accent: 88 199 189;
+    --deck-on-accent: 10 32 31;
+    --deck-warn: 232 178 94;
+    --deck-danger: 243 128 125;
   }
 
   body {
-    background-color: var(--bg-primary);
-    color: var(--text-primary);
-    font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    min-height: 100vh;
-    overflow-x: hidden;
+    @apply bg-deck-bg font-sans text-sm text-deck-text antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--deck-accent));
+    outline-offset: 2px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
-/* Custom subtle scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+@layer components {
+  .btn {
+    @apply inline-flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md border border-deck-border bg-deck-card px-3 font-medium text-deck-text transition-colors hover:bg-deck-elevated;
+  }
+  .btn-primary {
+    @apply border-transparent bg-deck-accent text-deck-onaccent hover:bg-deck-accent/90;
+  }
+  .btn-danger {
+    @apply border-transparent bg-deck-danger text-deck-bg hover:bg-deck-danger/90;
+  }
+  .btn-quiet {
+    @apply border-transparent bg-transparent text-deck-text-secondary hover:bg-deck-elevated hover:text-deck-text;
+  }
+  .icon-btn {
+    @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-deck-text-muted transition-colors hover:bg-deck-hover hover:text-deck-text;
+  }
+  .input {
+    @apply h-9 w-full min-w-0 rounded-md border border-deck-border bg-deck-card px-3 text-deck-text placeholder:text-deck-text-muted focus:border-deck-accent focus:outline-none focus:ring-1 focus:ring-deck-accent;
+  }
+  textarea.input {
+    @apply h-auto min-h-20 py-2 leading-relaxed;
+  }
+  select.input {
+    @apply pr-8;
+  }
+  .label {
+    @apply mb-1.5 block text-[13px] font-medium text-deck-text-secondary;
+  }
+  .chip {
+    @apply inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[13px] font-medium text-deck-text-secondary transition-colors hover:bg-deck-elevated hover:text-deck-text;
+  }
+  .chip-on {
+    @apply bg-deck-text text-deck-bg hover:bg-deck-text hover:text-deck-bg;
+  }
+  .nav-row {
+    @apply flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-deck-text-secondary transition-colors hover:bg-deck-elevated hover:text-deck-text;
+  }
+  .nav-row-on {
+    @apply bg-deck-hover font-medium text-deck-text;
+  }
+  .drop-on {
+    @apply bg-deck-accent/15 text-deck-text ring-1 ring-inset ring-deck-accent;
+  }
+
+  /* Actions that appear on hover stay visible where there is no hover. */
+  .reveal {
+    @apply opacity-0 transition-opacity focus-within:opacity-100 focus-visible:opacity-100 group-hover:opacity-100;
+  }
+  @media (hover: none) {
+    .reveal {
+      opacity: 1;
+    }
+    .btn,
+    .input,
+    .chip,
+    .nav-row {
+      min-height: 2.75rem;
+    }
+    .icon-btn {
+      min-height: 2.5rem;
+      min-width: 2.5rem;
+    }
+    /* iOS zooms the page when a focused field has smaller text. */
+    .input {
+      font-size: 16px;
+    }
+  }
+
+  .lazy-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 3rem;
+  }
 }
 
-/* Subtle dot grid background for developer command-center feel */
-.bg-grid-pattern {
-  background-image: radial-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px);
-  background-size: 24px 24px;
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--deck-border-light)) transparent;
 }
-.dark .bg-grid-pattern {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
-  background-size: 24px 24px;
+.scroll-x {
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-/* Card hover glow */
-.glow-on-hover:hover {
-  box-shadow: 0 0 20px -3px rgba(6, 182, 212, 0.15), 0 8px 24px -4px rgba(0, 0, 0, 0.4);
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+.anim-rise {
+  animation: rise 0.16s ease-out;
+}
+.anim-slide {
+  animation: slide-in 0.18s ease-out;
 }
