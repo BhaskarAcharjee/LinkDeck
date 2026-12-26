@@ -31,6 +31,16 @@ export function copyLink(url: string): void {
   attempt(navigator.clipboard.writeText(url).then(() => notify('Link copied')));
 }
 
+export function copyLinks(items: LibraryItem[]): void {
+  const urls = items.map(i => i.url.trim()).filter(Boolean);
+  if (urls.length === 0) {
+    notify('No URLs to copy.', 'error');
+    return;
+  }
+  const label = urls.length === 1 ? 'Copied 1 URL' : `Copied ${urls.length} URLs`;
+  attempt(navigator.clipboard.writeText(urls.join('\n')).then(() => notify(label)));
+}
+
 /** On when any target is off, so mixed selections end up all on. */
 export function toggleFlag(items: LibraryItem[], flag: 'isPinned' | 'isFavorite' | 'isHidden'): void {
   const on = !items.every(i => i[flag]);

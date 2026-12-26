@@ -1,5 +1,5 @@
-import { Download, FolderInput, FolderKanban, Heart, Pin, Tag, Trash2, X } from 'lucide-react';
-import { toggleFlag } from '../../app/actions';
+import { Copy, Download, FolderInput, FolderKanban, Heart, Pin, Tag, Trash2, X } from 'lucide-react';
+import { copyLinks, toggleFlag } from '../../app/actions';
 import { useLibrary } from '../../app/library';
 import { attempt, clearSelection, openDialog, selectAllVisible, useUi } from '../../app/ui';
 import { Items } from '../../core/repositories/LibraryRepository';
@@ -42,6 +42,7 @@ export function BulkBar() {
             </option>
           ))}
         </select>
+        {button('Copy URLs', <Copy size={16} />, () => copyLinks(items))}
         {button('Export', <Download size={16} />, () => openDialog({ kind: 'transfer', tab: 'export', scope: { type: 'selection', itemIds: ids } }))}
         {button('Delete', <Trash2 size={16} />, () => openDialog({ kind: 'delete-items', ids }), true)}
       </div>
